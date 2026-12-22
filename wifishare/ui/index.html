@@ -154,7 +154,19 @@
   dialog input { width: 210px; margin-top: 16px; background: var(--well); border: 0; border-radius: 5px; padding: 9px 12px; text-align: center; font-size: 16px; user-select: text; }
 
   .scrim { position: absolute; inset: 0; z-index: 4; background: rgba(18, 19, 21, .55); opacity: 0; pointer-events: none; transition: opacity .2s; } .scrim.show { opacity: 1; pointer-events: auto; }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+  #bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+
+  /* 3D pohľad: predmety kreslí space.js, tlačidlo konektora leží neviditeľne nad ním */
+  .views { position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 16px; padding: 3px; }
+  .views button { padding: 3px 14px; border-radius: 13px; color: var(--soft); font-size: 13px; } .views button:hover { color: var(--text); } .views button[aria-checked=true] { background: var(--part-hi); color: var(--text); }
+  #gl, #tags, #more3 { display: none; } .d3 #gl { display: block; position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; animation: appear .5s ease-out; }
+  .d3 .wires, .d3 .col { display: none; } .d3 .mid { grid-column: 1 / -1; position: absolute; inset: 0; pointer-events: none; }
+  .stage.d3 .gate.gate { position: absolute; background: none; filter: none; animation: none; pointer-events: auto; } .d3 .gate svg { display: none; }
+  .d3 .say { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(420px, 100%); height: auto; } .d3 .say button { pointer-events: auto; } .d3 #more3 { display: block; padding-top: 4px; font-size: 13px; } #more3 button { color: var(--link); } #more3 button:hover { text-decoration: underline; }
+  .d3 #tags { display: block; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .tag { position: absolute; left: 0; top: 0; opacity: 0; max-width: 176px; padding: 4px 8px; border-radius: 7px; line-height: 1.35; text-shadow: 0 0 5px var(--bg), 0 0 2px var(--bg), 0 1px 9px var(--bg); } button.tag { pointer-events: auto; } button.tag:hover { background: color-mix(in srgb, var(--part) 82%, transparent); }
+  .tag b, .tag span, .tag i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tag b { font-weight: 600; } .tag span { font-size: 13px; color: var(--soft); } .tag .bad { color: var(--bad); } .tag.mini span, .tag.mini i { display: none; } .tag i { font-style: normal; font-size: 13px; color: var(--link); }
+  #panel-share .part { background: none; } #panel-share .head { display: none; } #panel-share .body { padding: 0; }
 
   /* siete */
   .net { background: var(--part); border-radius: 8px; margin-bottom: 8px; } .net .head { padding: 10px 14px; }
@@ -193,12 +205,15 @@
 <canvas id="bg" aria-hidden="true"></canvas>
 <main class="stage" id="stage">
   <svg class="wires" id="wires" aria-hidden="true"></svg>
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <div id="tags"></div>
+  <div class="views" id="views" role="radiogroup" aria-label="Zobrazenie"><button role="radio" data-view="2" aria-checked="true">2D</button><button role="radio" data-view="3" aria-checked="false">3D</button></div>
   <div class="col left" id="shares"></div>
   <div class="mid">
     <button class="gate" id="gate" role="switch" aria-checked="false" aria-label="Zdieľanie">
       <svg width="80" height="80" viewBox="0 0 64 64"><path class="l" d="M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z"/><path class="r" d="M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z"/></svg>
     </button>
-    <div class="say"><div id="say" aria-live="polite"></div></div>
+    <div class="say"><div id="say" aria-live="polite"></div><div id="more3"></div></div>
   </div>
   <div class="col right" id="devices"></div>
   <section class="moves" id="moves" aria-label="Prebiehajúce prenosy" hidden></section>
@@ -212,6 +227,7 @@
 </footer>
 
 <div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel-share" aria-labelledby="shareName"><h2><span id="shareName"></span> <button class="btn" data-close>Zavrieť</button></h2><div id="shareBox"></div></aside>
 <aside class="panel" id="panel-net" aria-label="Siete"><h2>Siete <button class="btn" data-close>Zavrieť</button></h2><div id="nets"></div></aside>
 <aside class="panel" id="panel-log" aria-label="Aktivita"><h2>Aktivita <button class="btn" data-close>Zavrieť</button></h2><div class="log" id="log"></div></aside>
 <aside class="panel" id="panel-set" aria-label="Nastavenia"><h2>Nastavenia <button class="btn" data-close>Zavrieť</button></h2>
@@ -241,6 +257,7 @@
 <dialog id="pair" tabindex="-1" aria-labelledby="pairTitle"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="space.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 // Názvy zariadení, priečinkov a súborov prichádzajú z cudzích zariadení: znaky, ktoré menia smer textu, preč.
@@ -410,11 +427,29 @@ function render(s) {
   $("ftpSub").textContent = s.ftp_error || (s.ftp_plain ? "Šifrovane aj nešifrovane, podľa programu na druhej strane" : "Šifrovane, napríklad cez FileZillu alebo WinSCP"); $("ftpSub").classList.toggle("bad", !!s.ftp_error);
   put($("themeList"), Object.entries(THEMES).map(([id, t]) => `<button role="radio" data-key="th${id}" data-theme="${id}" aria-checked="${s.theme === id}" style="background:${t.bg}">${PLUG(t.read, t.write)}${t.name}</button>`).join(""));
   put($("bgList"), Object.entries(BGS).map(([id, l]) => `<button role="radio" data-key="bg${id}" data-bg="${id}" aria-checked="${s.background === id}">${l}</button>`).join(""));
-  Backdrop.set(s.background, live);
+  const deep = Space.show(!!s.view3d);
+  document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-checked", (b.dataset.view === "3") === deep));
+  if (deep) { Space.sync(s, rows, THEMES[s.theme] || THEMES.royal); put($("more3"), more3Html(s, live)); }
+  renderShare(deep);
+  Backdrop.set(deep ? "none" : s.background, live);
   put($("log"), s.activity.map((a) => `<time>${a.t}</time><span class="${a.kind === "blocked" ? "blocked" : ""}">${esc(a.text)}</span>`).join("") || `<span style="grid-column:1/-1">Keď sa niekto pripojí alebo prenesie súbor, uvidíš to tu.</span>`);
   const now = renderMoves(s) > 0 || !!s.pairing;
   drawWires();
   if (now !== brisk) { brisk = now; tick(); }
+}
+
+// V 3D pohľade nie sú karty, preto má priečinok vlastný bočný panel.
+function renderShare(deep) {
+  if (!$("panel-share").classList.contains("show")) return;
+  const i = deep ? state.shares.findIndex((x) => x.path === openPath) : -1;
+  if (i < 0) return panel(null);
+  $("shareName").textContent = state.shares[i].name; put($("shareBox"), shareHtml(state.shares[i], i, false));
+}
+function more3Html(s, live) {
+  if (!s.shares.length) return `<button data-key="add3" data-add>Pridať prvý priečinok</button>`;
+  if (!live || !s.fast.running) return "";
+  const none = !rows.length && !s.nearby.length;
+  return `${none ? `<span>${s.discover ? "Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu." : "Vyhľadávanie v sieti je vypnuté."}</span>` : ""}<button data-key="manual3" data-manual>Zadať adresu ručne</button>`;
 }
 
 function showPass() {
@@ -712,9 +747,11 @@ async function call(fn, ...args) {
 async function addShare() {
   const before = new Set(state.shares.map((s) => s.path)), r = await call("add_share");
   const added = r?.shares?.find((s) => !before.has(s.path));
-  if (added) { openPath = added.path; render(r); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
+  if (added) { openPath = added.path; render(r); if (Space.on) return void openShare(); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
 }
+function openShare() { panel("share"); render(state); }
 function panel(name) {
+  if (name !== "share" && $("panel-share").classList.contains("show")) openPath = null;
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("show", p.id === "panel-" + name));
   $("scrim").classList.toggle("show", !!name);
   const from = panel.from, to = name ? $("panel-" + name).querySelector("[data-close]")
@@ -764,6 +801,7 @@ document.addEventListener("click", (e) => {
   else if (d.peer) openPeer(d.peer);
   else if (d.pair) pairWith({ id: d.pair });
   else if ("manual" in d) { manual = true; render(state); }
+  else if (d.view) { const deep = d.view === "3"; if (deep !== Space.on) call("set_view3d", deep).then(() => { if (deep) toast(Space.on ? "Ťahaním otočíš, kolieskom priblížiš" : "3D pohľad na tomto počítači nefunguje"); }); }
   else if (b.id === "shareLook") call("set_share_look", !state.share_look);
   else if (b.id === "ftp") call("set_ftp", !state.ftp);
   else if (b.id === "disc") call("set_discover", !state.discover);
@@ -785,6 +823,7 @@ document.addEventListener("click", (e) => {
   else if (d.theme) call("set_look", "theme", d.theme);
   else if (d.bg) call("set_look", "background", d.bg);
   else if (b.id === "snd") call("set_look", "sounds", !state.sounds);
+  else if (d.openshare !== undefined && Space.on) { openPath = state.shares[+d.openshare].path; openShare(); }
   else if (d.openshare !== undefined) { const p = state.shares[+d.openshare].path; openPath = openPath === p ? null : p; render(state); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
   else if (d.mode) call("update_share", +d.i, { mode: d.mode });
   else if (d.toggle !== undefined) call("update_share", +d.toggle, { enabled: !state.shares[+d.toggle].enabled });
@@ -815,7 +854,7 @@ $("pair").addEventListener("cancel", (e) => {
 });
 // Okno schované k hodinám to samo nezistí, hlási to app.py
 let shown = true;
-window.onShown = (v) => { shown = v; if (v) { pull(); Backdrop.wake(); } else setPass(false); };
+window.onShown = (v) => { shown = v; if (v) { pull(); Backdrop.wake(); Space.wake(); } else setPass(false); };
 
 const pull = () => { if (!busy && api) return api.get_state().then((s) => { if (!busy) render(s); }); };
 window.onBackendChange = pull;
@@ -828,7 +867,7 @@ let demo = {
   paired: [{ fp: "a1", name: "Galaxy S25", kind: "android", online: true, addr: "192.168.0.31" }, { fp: "b2", name: "Pracovný PC", kind: "windows", online: false, addr: null }],
   nearby: [{ id: "c3", name: "Tablet v obývačke", kind: "android", addr: "192.168.0.44", port: 2122, fp: null }], transfers: [],
   devices: [{ ip: "192.168.0.31", name: "Herný PC", share: "C:\\Hry\\Prenos", file: "Details.zip", direction: "down", active: true, percent: 64, via: "ftps", rate: 3100000 }, { ip: "192.168.0.42", name: "Telefón", share: "D:\\Fotky\\2026", file: "IMG_2041.jpg", direction: "down", active: false, percent: null }],
-  theme: "royal", background: "dots", sounds: true, here: "Domáca sieť", current: { name: "Domáca sieť", new: false },
+  theme: "royal", background: "dots", sounds: true, view3d: false, here: "Domáca sieť", current: { name: "Domáca sieť", new: false },
   networks: [{ name: "Domáca sieť", allow: true, connected: true, folders: {} }, { name: "Chata", allow: true, connected: false, folders: { "D:\\Fotky\\2026": "full", "C:\\Hry\\Prenos": "off" } }, { name: "Vlaková Wi-Fi", allow: false, connected: false, folders: {} }],
   activity: [{ t: "14:52:10", kind: "down", text: "↓ Prenos hier\\Details.zip" }, { t: "14:51:58", kind: "login", text: "192.168.0.31 sa pripojil" }, { t: "14:40:02", kind: "blocked", text: "192.168.0.50 – nesprávne heslo" }],
 };
@@ -849,6 +888,7 @@ function mockApi() {
     set_enabled: (v) => { demo.enabled = v; demo.status = v ? "on" : "off"; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
     set_autostart: (v) => { demo.autostart = v; return st(); }, update_share: (i, c) => { Object.assign(demo.shares[i], c); return st(); }, remove_share: (i) => { demo.shares.splice(i, 1); return st(); },
     set_device_name: (n) => { demo.device_name = n; return st(); }, set_share_look: (v) => { demo.share_look = v; return st(); }, set_ftp: (v) => { demo.ftp = v; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
+    set_view3d: (v) => { demo.view3d = v; return st(); },
     set_discover: (v) => { demo.discover = v; return st(); },
     set_ftp_plain: (v) => { demo.ftp_plain = v; demo.url = (v ? "ftp" : "ftpes") + "://192.168.0.20:2121"; return st(); },
     pair_device: async (id) => { const d = demo.nearby.find((x) => x.id === id); demo.pairing = { name: d.name, kind: d.kind, incoming: false, state: "compare", code: "482 913", error: null }; return {}; },

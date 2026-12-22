@@ -14,6 +14,7 @@ Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cl
 - **Vlastné pravidlá pre každú sieť.** V novej sieti sa appka najprv opýta a dovtedy nič nezdieľa.
 - **Práva pre každý priečinok:** iba čítať, čítať a nahrávať nové, alebo všetko.
 - **Šifrované FTP** (FTPS) pre zariadenia, na ktorých appka nie je.
+- **3D pohľad** na zapojenie s animovanými káblami a prenosmi (Windows).
 - Šesť farebných tém, animované pozadia a zvuky. Vzhľad sa vie zladiť na všetkých prepojených zariadeniach.
 
 ## Inštalácia vo Windows
@@ -47,6 +48,12 @@ Klikni na prepojené zariadenie, otvor priečinok a vyber súbory. Do priečinka
 | Výber súborov | Prenosy v rohu okna |
 |---|---|
 | ![Výber súborov na telefóne](docs/img/subory.png) | ![Tri prenosy naraz](docs/img/prenosy.png) |
+
+### 3D pohľad
+
+Hore v okne prepni **2D** na **3D**. Ťahaním myšou scénu otočíš, kolieskom priblížiš a dvojklikom vrátiš späť. Na priečinky, zariadenia aj konektor sa dá klikať rovnako ako v 2D.
+
+![3D pohľad s priečinkami, konektorom a zariadeniami](docs/img/pohlad-3d.png)
 
 ### Zariadenie bez appky
 

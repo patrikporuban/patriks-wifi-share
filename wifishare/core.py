@@ -88,6 +88,7 @@ class Config:
     theme: str = "royal"
     background: str = "dots"
     sounds: bool = True
+    view3d: bool = False                  # 3D pohľad, platí len pre toto okno
     device_names: dict[str, str] = field(default_factory=dict)   # IP → vlastný názov
     device_name: str = field(default_factory=lambda: clean_name(socket.gethostname()) or "Počítač")
     fast_port: int = 2122
@@ -854,7 +855,7 @@ class Controller:
         return {
             "status": status, "message": msg, "url": self.srv.url, "network": network,
             "enabled": cfg.enabled, "autostart": cfg.autostart,
-            "theme": cfg.theme, "background": cfg.background, "sounds": cfg.sounds,
+            "theme": cfg.theme, "background": cfg.background, "sounds": cfg.sounds, "view3d": cfg.view3d,
             "username": cfg.username, "password": cfg.password, "port": cfg.port,
             "shares": [asdict(s) | {"exists": Path(s.path).is_dir(), "own": s.path in own}
                        for s in self.shares_in(here)],

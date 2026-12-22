@@ -189,6 +189,10 @@ class Api:
         self._ctl.set_share_look(bool(on))
         return self.get_state()
 
+    def set_view3d(self, on):
+        self._ctl.update(lambda c: setattr(c, "view3d", bool(on)))
+        return self.get_state()
+
     def set_discover(self, on):
         self._ctl.update(lambda c: setattr(c, "discover", bool(on)))
         return self.get_state()
