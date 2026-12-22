@@ -4,7 +4,7 @@
 const Space = (() => {
   "use strict";
   const FOV = 0.56, GATE = [0, 1.2, 0], TAU = Math.PI * 2, HOME = { yaw: 0, pitch: 0.58, zoom: 1 };
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const media = matchMedia("(prefers-reduced-motion: reduce)"), still = { force: null, get matches() { return this.force ?? media.matches; } };      // vypnuté animácie vo Windows; force nastavujú testy
   const byId = (id) => document.getElementById(id);
 
   /* ---------- matematika ---------- */
@@ -220,7 +220,8 @@ const Space = (() => {
     if (shut && before < 1 && gate === 1) { shock(0, 0, 1.25); burst([0, GATE[1], 0.36], col.read, 22, 1.7); burst([0, GATE[1], 0.36], col.write, 22, 1.7); stir(1500); }
     power += ((live ? gate : 0) - power) * (jump ? 1 : 1 - Math.exp(-dt * 4)); lift += ((byId("gate").matches(":hover") ? 1 : 0) - lift) * k;
     for (const n of [...nodes.values()]) {
-      if (n.wait > 0 && !jump && !n.gone) { n.wait -= dt; if (n.in === 0) continue; }
+      if (jump) n.wait = 0;                  // bez animácií sa na nič nečaká
+      if (n.wait > 0 && !n.gone) { n.wait -= dt; if (n.in === 0) continue; }
       n.in = go(n.in, n.gone ? 0 : 1, n.gone ? 3.5 : 2.1); if (n.gone && n.in <= 0) { drop(n); continue; }
       n.pos = mix3(n.pos, n.to, k * 0.7); n.s = mix(n.s, n.size, k); n.up = mix(n.up, hover === n || document.activeElement === n.tag ? 1 : 0, k);
       const want = n.linked && !(n.wait > 0) ? 1 : 0, old = n.link; n.link = go(n.link, want, want ? 1.9 : 3);
@@ -345,5 +346,5 @@ const Space = (() => {
   }
   // posunie animáciu bez čakania, používajú to testy a obrázky do popisu
   function advance(sec) { if (!on || !col) return; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; step(1 / 60); } draw(); }
-  return { show, sync, wake, advance, get on() { return on; }, get broken() { return broken; }, stats: () => ({ nodes: nodes.size, gate, power, links: [...nodes.values()].filter((n) => n.link === 1).length, t }) };
+  return { show, sync, wake, advance, still, get on() { return on; }, get broken() { return broken; }, stats: () => ({ nodes: nodes.size, gate, power, links: [...nodes.values()].filter((n) => n.link === 1).length, t }) };
 })();

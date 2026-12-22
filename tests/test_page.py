@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.environ["WIFISHARE_HOME"] = str(Path(tempfile.mkdtemp(prefix="wfs-page-", dir=os.environ.get("WFS_TEST_DIR"))) / "home")
 UI = Path(__file__).resolve().parents[1] / "wifishare"
 sys.path.insert(0, str(UI))
@@ -69,17 +70,19 @@ def run(w):
             check("3D: bez grafiky ostane 2D", not js("document.getElementById('stage').classList.contains('d3')"))
         else:
             # vymyslený stav a posunutý čas v jednom kroku, aby ho medzitým neprepísal skutočný
-            r = js("""(() => { const s = structuredClone(demo); s.view3d = true; render(s); Space.advance(6); const on = Space.stats();
+            for calm in (False, True):
+              mode = "3D bez animacii" if calm else "3D"
+              r = js("""(() => { Space.still.force = CALM; const s = structuredClone(demo); s.view3d = true; render(s); Space.advance(6); const on = Space.stats();
                 const tags = [...document.querySelectorAll('.tag b')].map((e) => e.textContent), gate = document.getElementById('gate').getBoundingClientRect(), top = document.elementFromPoint(gate.x + gate.width / 2, gate.y + gate.height / 2)?.closest('button')?.id;
                 const t0 = performance.now(); Space.advance(2); const ms = (performance.now() - t0) / 120;
                 s.enabled = false; s.status = 'off'; s.nearby = []; render(s); Space.advance(3); const off = Space.stats();
-                const gl = document.getElementById('gl').getContext('webgl2'); return { on, off, tags, top, ms, error: gl.getError() }; })()""")
-            check("3D: kable zapojene", r["on"]["gate"] == 1 and r["on"]["links"] == 5 and r["on"]["nodes"] == 8, r["on"])
-            check("3D: menovky", {"Prenos hier", "Galaxy S25", "Tablet v obývačke"} <= set(r["tags"]), r["tags"])
-            check("3D: konektor sa da stlacit", r["top"] == "gate", r["top"])
-            check("3D: po vypnuti rozpojene", r["off"]["gate"] == 0 and r["off"]["links"] == 0, r["off"])
-            check("3D: grafika bez chyby", r["error"] == 0, f"{r['ms']:.2f} ms na krok")
-            js("(() => { const s = structuredClone(demo); s.view3d = true; render(s); document.querySelector('.tag[data-openshare]').click(); })()")
+                const gl = document.getElementById('gl').getContext('webgl2'); return { on, off, tags, top, ms, error: gl.getError() }; })()""".replace("CALM", str(calm).lower()))
+              check(f"{mode}: kable zapojene", r["on"]["gate"] == 1 and r["on"]["links"] == 5 and r["on"]["nodes"] == 8, r["on"])
+              check(f"{mode}: menovky", {"Prenos hier", "Galaxy S25", "Tablet v obývačke"} <= set(r["tags"]), r["tags"])
+              check(f"{mode}: konektor sa da stlacit", r["top"] == "gate", r["top"])
+              check(f"{mode}: po vypnuti rozpojene", r["off"]["gate"] == 0 and r["off"]["links"] == 0, r["off"])
+              check(f"{mode}: grafika bez chyby", r["error"] == 0, f"{r['ms']:.2f} ms na krok")
+            js("(() => { Space.still.force = null; const s = structuredClone(demo); s.view3d = true; render(s); document.querySelector('.tag[data-openshare]').click(); })()")
             check("3D: priecinok otvori panel", js("document.getElementById('panel-share').classList.contains('show') && !!document.querySelector('#shareBox [data-mode]')"))
         js("document.getElementById('views').children[0].click()")
         check("2D: spat", until("!Space.on && !document.getElementById('stage').classList.contains('d3')", 8))
