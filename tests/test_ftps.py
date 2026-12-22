@@ -1,4 +1,5 @@
 """Šifrované FTP: predvolene povinné, nešifrované len po povolení. Spustenie: python tests/test_ftps.py"""
+import _winapi
 import ftplib
 import io
 import ipaddress
@@ -16,7 +17,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 TMP = Path(tempfile.mkdtemp(prefix="wfs-ftps-", dir=os.environ.get("WFS_TEST_DIR")))
-os.environ["WIFISHARE_HOME"] = str(TMP / "home")
+(TMP / "skutocny").mkdir()
+_winapi.CreateJunction(str(TMP / "skutocny"), str(TMP / "odkaz"))     # profil na presmerovanej ceste
+os.environ["WIFISHARE_HOME"] = str(TMP / "odkaz" / "home")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "wifishare"))
 import core  # noqa: E402

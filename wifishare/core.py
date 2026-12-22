@@ -154,7 +154,10 @@ def _is_junction(p: Path) -> bool:
 def build_root(shares: list[Share]) -> dict[str, Share]:
     """Vytvorí ROOT_DIR s junctionmi na zapnuté priečinky. Vráti {cesta_junctionu: Share}."""
     ROOT_DIR.mkdir(parents=True, exist_ok=True)
-    for entry in ROOT_DIR.iterdir():
+    # FTP knižnica si koreň rozbalí na skutočnú cestu a podľa nej hľadá práva. Skrátený (MENO~1)
+    # alebo presmerovaný profil by sa inak nezhodoval a všetko by bolo iba na čítanie.
+    root = Path(os.path.realpath(ROOT_DIR))
+    for entry in root.iterdir():
         if _is_junction(entry):
             os.rmdir(entry)           # odstráni len odkaz, nie obsah cieľa
         elif entry.is_dir() and not any(entry.iterdir()):
@@ -169,7 +172,7 @@ def build_root(shares: list[Share]) -> dict[str, Share]:
         while name.lower() in used:
             name, i = f"{base} ({i})", i + 1
         used.add(name.lower())
-        link = ROOT_DIR / name
+        link = root / name
         r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), s.path],
                            capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
         if r.returncode != 0:
@@ -376,7 +379,7 @@ def make_handler(subnet: ipaddress.IPv4Network | None, clients: Clients, tls=Non
 
         def _rel(self, path):
             try:
-                return os.path.relpath(path, ROOT_DIR)
+                return os.path.relpath(path, os.path.realpath(ROOT_DIR))
             except ValueError:
                 return path
 
