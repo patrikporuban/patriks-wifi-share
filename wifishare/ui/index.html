@@ -164,7 +164,7 @@
   .stage.d3 .gate.gate { position: absolute; background: none; filter: none; animation: none; pointer-events: auto; } .d3 .gate svg { display: none; }
   .d3 .say { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(420px, 100%); height: auto; } .d3 .say button { pointer-events: auto; } .d3 #more3 { display: block; padding-top: 4px; font-size: 13px; } #more3 button { color: var(--link); } #more3 button:hover { text-decoration: underline; }
   .d3 #tags { display: block; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-  .tag { position: absolute; left: 0; top: 0; opacity: 0; max-width: 176px; padding: 4px 8px; border-radius: 7px; line-height: 1.35; text-shadow: 0 0 5px var(--bg), 0 0 2px var(--bg), 0 1px 9px var(--bg); } button.tag { pointer-events: auto; } button.tag:hover { background: color-mix(in srgb, var(--part) 82%, transparent); }
+  .tag { position: absolute; left: 0; top: 0; opacity: 0; max-width: var(--most, 176px); padding: 4px 8px; border-radius: 7px; line-height: 1.35; text-shadow: 0 0 5px var(--bg), 0 0 2px var(--bg), 0 1px 9px var(--bg); } button.tag { pointer-events: auto; } button.tag:hover { background: color-mix(in srgb, var(--part) 82%, transparent); }
   .tag b, .tag span, .tag i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tag b { font-weight: 600; } .tag span { font-size: 13px; color: var(--soft); } .tag .bad { color: var(--bad); } .tag.mini span, .tag.mini i { display: none; } .tag i { font-style: normal; font-size: 13px; color: var(--link); }
   #panel-share .part { background: none; } #panel-share .head { display: none; } #panel-share .body { padding: 0; }
 

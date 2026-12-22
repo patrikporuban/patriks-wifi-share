@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -41,6 +43,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -96,8 +99,8 @@ fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
         LaunchedEffect(Core.notice) { Core.notice?.let { say(it); Core.notice = null } }
 
         Box(Modifier.fillMaxSize().background(t.bg)) {
-            Backdrop(ui.look.background, ui.status == Status.ON, slide.value < 1f) { gate }
-            Main(ui, { gate = it }, { withLan { Core.setArmed(!ui.armed) } }, ::open, { withLan { dialog = Dialog.Address } }, ::withLan)
+            Backdrop(if (ui.view3d) "none" else ui.look.background, ui.status == Status.ON, slide.value < 1f) { gate }
+            Main(ui, panel == null || slide.value < 1f, ::say, { gate = it }, { withLan { Core.setArmed(!ui.armed) } }, ::open, { withLan { dialog = Dialog.Address } }, ::withLan)
 
             if (panel != null) {
                 PredictiveBackHandler(!closing) { events ->
@@ -140,7 +143,7 @@ private fun BoxScope.Toast(text: String?, gone: () -> Unit) {
 /* ---------- hlavná plocha ---------- */
 
 @Composable
-private fun Main(ui: Ui, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, withLan: (() -> Unit) -> Unit) {
+private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, withLan: (() -> Unit) -> Unit) {
     val t = th
     val live = ui.status == Status.ON
     val spots = remember { mutableStateMapOf<String, Rect>() }
@@ -166,6 +169,7 @@ private fun Main(ui: Ui, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Pa
     val flowing = ui.devices.any { it.active } && motion()
     LaunchedEffect(flowing) { if (flowing) while (isActive) { delay(16); withFrameNanos { flow.floatValue = (it / 1_000_000 % 1000) / 1000f } } }
 
+    val tapped: (Device) -> Unit = { d -> withLan { if (d.fp != null) open(Panel.Browse(d.fp)) else Core.pair(d.addr!!, d.port) } }
     var movesOpen by remember { mutableStateOf(false) }
     if (ui.moves.isEmpty()) movesOpen = false
     var gateTop by remember { mutableFloatStateOf(0f) }
@@ -177,9 +181,16 @@ private fun Main(ui: Ui, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Pa
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         // Pruh hore je vyhradený stále, aby sa konektor pri prenose neposunul.
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(60.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (ui.moves.isEmpty()) T(APP, size = 17, bold = true, color = t.soft)
+            if (ui.moves.isEmpty()) { T(APP, Modifier.weight(1f), size = 17, bold = true, color = t.soft, lines = 1); Views(ui.view3d) }
         }
-        BoxWithConstraints(Modifier.weight(1f).widthIn(max = 460.dp)) {
+        if (ui.view3d) Deep(ui, seen, Modifier.weight(1f), { gateTop = it }, toggle, open, address) { what, id ->
+            when (what) {
+                "gate" -> toggle()
+                "folder" -> open(Panel.Folders(id))
+                "device" -> ui.devices.firstOrNull { it.key == id }?.let(tapped)
+                "broken" -> { Core.setView3d(false); say("3D pohľad na tomto telefóne nefunguje") }
+            }
+        } else BoxWithConstraints(Modifier.weight(1f).widthIn(max = 460.dp)) {
             val tall = maxHeight
             Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Box(Modifier.fillMaxWidth().heightIn(min = tall).onPlaced { root = it }) {
@@ -194,18 +205,16 @@ private fun Main(ui: Ui, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Pa
                         Column(Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Gate(ui.armed, live, Modifier.onGloballyPositioned { gateTop = it.positionInRoot().y; gateAt(it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)) }.spot("gate")
                                 .graphicsLayer { scaleX = press.value; scaleY = press.value }, toggle)
-                            Say(ui, open)
+                            Say(ui, open = open)
                         }
                         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 72.dp), Arrangement.spacedBy(12.dp)) {
                             devices.forEach { d ->
-                                key(d.key) { Part(d.name, d.sub, d.fp != null && !d.online, false, Modifier.spot("d" + d.key)) {
-                                    withLan { if (d.fp != null) open(Panel.Browse(d.fp)) else Core.pair(d.addr!!, d.port) }
-                                } }
+                                key(d.key) { Part(d.name, d.sub, d.fp != null && !d.online, false, Modifier.spot("d" + d.key)) { tapped(d) } }
                             }
                             if (devices.size < ui.devices.size) T("Ďalšie zariadenia: ${ui.devices.size - devices.size}", color = t.soft)
                             if (ui.devices.isEmpty()) Column(Modifier.spot("none")) {
                                 T("Zatiaľ nikto", bold = true, size = 17)
-                                T(if (!ui.find) "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne." else if (Core.canLan()) "Otvor $APP na druhom zariadení a objaví sa tu." else "Zapni zdieľanie a zariadenia v tvojej sieti sa tu objavia.", color = t.soft)
+                                T(nobody(ui), color = t.soft)
                             }
                             Link("Zadať adresu ručne", Modifier.offset(x = (-6).dp), onClick = address)
                         }
@@ -228,6 +237,41 @@ private fun Main(ui: Ui, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Pa
     }
 }
 
+private fun nobody(ui: Ui) = if (!ui.find) "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne." else if (Core.canLan()) "Otvor $APP na druhom zariadení a objaví sa tu." else "Zapni zdieľanie a zariadenia v tvojej sieti sa tu objavia."
+
+/** Prepínač pohľadu. */
+@Composable
+private fun Views(deep: Boolean) = Row(Modifier.selectableGroup()) {
+    val t = th
+    listOf("2D" to false, "3D" to true).forEach { (text, v) ->
+        Box(Modifier.size(52.dp, 48.dp).selectable(deep == v, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { Core.setView3d(v) }.semantics { contentDescription = "$text pohľad" }, Alignment.Center) {
+            Box(Modifier.size(48.dp, 34.dp).background(if (deep == v) t.partHi else Color.Transparent, RoundedCornerShape(17.dp)), Alignment.Center) { T(text, size = 15, color = if (deep == v) t.text else t.soft) }
+        }
+    }
+}
+
+/** Plocha v 3D: scéna a pod ňou (na šírku vedľa nej) stav siete. */
+@Composable
+private fun Deep(ui: Ui, seen: Boolean, modifier: Modifier, gateTop: (Float) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, tap: (String, String) -> Unit) {
+    val scene = remember { movableContentOf<Ui, Boolean, Modifier> { u, run, m -> Space3D(u, run, m, tap) } }
+    @Composable fun words() {
+        Say(ui, Modifier, open)
+        if (ui.devices.isEmpty()) T(nobody(ui), Modifier.padding(top = 6.dp), size = 15, color = th.soft, align = TextAlign.Center)
+        Link("Zadať adresu ručne", onClick = address)
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val tall = maxHeight
+        val place = Modifier.onGloballyPositioned { gateTop(it.positionInRoot().y + it.size.height * .3f) }
+        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            scene(ui, seen, place.weight(1f).fillMaxHeight())
+            Column(Modifier.width(260.dp).verticalScroll(rememberScrollState()).padding(end = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { words() }
+        } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            scene(ui, seen, place.weight(1f).fillMaxWidth())
+            Column(Modifier.fillMaxWidth().heightIn(max = tall * .5f).verticalScroll(rememberScrollState()).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) { words() }
+        }
+    }
+}
+
 /** Diel s menom a stavom. Zaoblený je na strane, kde z neho ide kábel. */
 @Composable
 private fun Part(name: String, sub: String, dim: Boolean, left: Boolean, modifier: Modifier, click: () -> Unit) {
@@ -241,13 +285,13 @@ private fun Part(name: String, sub: String, dim: Boolean, left: Boolean, modifie
 }
 
 @Composable
-private fun Say(ui: Ui, open: (Panel) -> Unit) {
+private fun Say(ui: Ui, modifier: Modifier = Modifier.heightIn(min = 140.dp), open: (Panel) -> Unit) {
     val t = th
     @Composable fun words(title: String, sub: String) {
         T(title, Modifier.padding(top = 14.dp), size = 21, bold = true, align = TextAlign.Center, spacing = -.2f)
         T(sub, Modifier.padding(top = 2.dp), size = 15, color = t.soft, align = TextAlign.Center)
     }
-    Column(Modifier.heightIn(min = 140.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         when (ui.status) {
             Status.ON -> words(ui.netName ?: "Zdieľam", "Ťuknutím na konektor rozpojíš")
             Status.OFF -> words("Rozpojené", "Ťuknutím na konektor zapneš zdieľanie")

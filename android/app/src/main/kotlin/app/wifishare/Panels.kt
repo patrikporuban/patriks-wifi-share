@@ -283,6 +283,7 @@ fun SettingsPanel(ui: Ui, asks: Asks, close: () -> Unit, say: (String) -> Unit) 
             T("Názov telefónu", Modifier.padding(bottom = 6.dp), size = 14, color = t.soft)
             Field(ui.name, "Názov telefónu", max = 40) { if (it.isNotBlank()) Core.setName(it) }
             T("Takto ťa vidia ostatné zariadenia" + (ui.address?.let { ". Adresa je $it" } ?: ""), Modifier.padding(top = 6.dp, bottom = 8.dp), size = 14, color = t.soft)
+            Switch("3D pohľad", "Ťahaním ho otočíš, dvoma prstami priblížiš, dvojitým ťuknutím vrátiš späť", ui.view3d) { Core.setView3d(it) }
             Switch("Zvuky", "Spojenie, nové zariadenie, hotový prenos", ui.look.sounds) { on -> Core.changeLook { it.copy(sounds = on) } }
             Switch("Rovnaký vzhľad na prepojených zariadeniach", "Farby, pozadie a zvuky zmeníš na jednom, prevezmú ich všetky", ui.shareLook) { Core.setShareLook(it) }
 

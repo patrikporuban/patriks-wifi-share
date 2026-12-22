@@ -45,6 +45,17 @@ android {
     buildFeatures { compose = true }
 }
 
+// 3D scéna je spoločná s Windows, berie sa priamo odtiaľ.
+abstract class CopyScene : DefaultTask() {
+    @get:InputFile abstract val from: RegularFileProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+    @TaskAction fun copy() { from.get().asFile.copyTo(into.file("space.js").get().asFile, true) }
+}
+androidComponents.onVariants { v ->
+    val task = tasks.register<CopyScene>("copyScene" + v.name.replaceFirstChar { it.uppercase() }) { from.set(rootProject.file("../wifishare/ui/space.js")) }
+    v.sources.assets?.addGeneratedSourceDirectory(task) { it.into }
+}
+
 dependencies {
     implementation(project(":engine"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

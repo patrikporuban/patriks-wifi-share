@@ -44,7 +44,7 @@ data class Ui(
     val status: Status = Status.STARTING, val armed: Boolean = false, val wifi: Boolean = false, val netName: String? = null, val address: String? = null,
     val folders: List<Folder> = emptyList(), val devices: List<Device> = emptyList(), val pairing: PairView? = null,
     val transfers: List<TransferView> = emptyList(), val log: List<Log> = emptyList(), val name: String = "", val look: Look = Look(),
-    val moves: List<Move> = emptyList(), val shareLook: Boolean = true, val find: Boolean = true, val byName: Boolean = false, val networks: Map<String, Boolean> = emptyMap(),
+    val moves: List<Move> = emptyList(), val shareLook: Boolean = true, val find: Boolean = true, val byName: Boolean = false, val networks: Map<String, Boolean> = emptyMap(), val view3d: Boolean = false,
 )
 
 /** Stav appky. Všetko mení jedno vlákno [work], obrazovka číta hotovú snímku [ui]. */
@@ -59,6 +59,7 @@ object Core {
     private var byName = false
     /** Ohlasovanie a hľadanie cez mDNS. Nastavenie len tohto telefónu. */
     private var find = true
+    private var view3d = false
     /** Len ak ho používateľ sám zmenil. */
     private var ownName: String? = null
     private var paired: List<Paired> = emptyList()
@@ -149,6 +150,7 @@ object Core {
         o.child("networks")?.forEach { (k, v) -> if (v is Boolean) networks[k] = v }
         byName = o.bool("byName") == true
         find = o.bool("find") != false
+        view3d = o.bool("view3d") == true
         paired = o.objects("paired")?.mapNotNull { p ->
             Paired(p.text("fp") ?: return@mapNotNull null, p.text("cert") ?: "", p.text("name") ?: "", p.text("kind") ?: "", p.long("paired_at") ?: 0, p.text("addr"), p.long("port")?.toInt() ?: 0)
         } ?: emptyList()
@@ -160,7 +162,7 @@ object Core {
         val out = f.startWrite()
         try {
             out.write(Json.bytes(mapOf(
-                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "networks" to networks.toMap(),
+                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "networks" to networks.toMap(),
                 "folders" to folders.map { mapOf("id" to it.id, "name" to it.name, "mode" to it.mode.id, "on" to it.on, "tree" to it.tree) },
                 "paired" to paired.map { mapOf("fp" to it.fp, "cert" to it.cert, "name" to it.name, "kind" to it.kind, "paired_at" to it.pairedAt, "addr" to it.addr, "port" to it.port) },
             )))
@@ -226,6 +228,7 @@ object Core {
         if (find && net != null && port != null) discovery.publish(net, node.name, node.fp.take(16), port) else discovery.withdraw()
     }
 
+    fun setView3d(on: Boolean) = run { view3d = on; save(); refresh() }
     fun setFind(on: Boolean) = run { find = on; save(); announce(); browse(); refresh() }
 
     private fun browse() {
@@ -450,7 +453,7 @@ object Core {
         val known = node.paired().map { it.fp.take(16) }.toSet()
         val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, "Ťuknutím prepojíš", null, false, false, null, it.addr, it.port) }
         ui = Ui(status, armed, net != null, net?.name, serving?.let { it.ip.hostAddress + (node.port?.takeIf { p -> p != 2122 }?.let { p -> ":$p" } ?: "") }, folders.toList(),
-            mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap())
+            mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap(), view3d)
         ShareService.update(app, ui)
     }
 }

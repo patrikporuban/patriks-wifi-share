@@ -1,0 +1,39 @@
+<!doctype html><html lang="sk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{nonce}}'; style-src 'unsafe-inline'">
+<title>3D pohľad</title>
+<style>
+  html, body, #stage { margin: 0; height: 100%; overflow: hidden; background: var(--bg, transparent); color: #ececee; font: 15px/1.35 sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #stage { position: relative; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 88%, transparent); }
+  #tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; }
+  #gate { position: absolute; border-radius: 27%; padding: 0; touch-action: manipulation; }
+  .tag { position: absolute; left: 0; top: 0; opacity: 0; box-sizing: border-box; max-width: var(--most, 176px); padding: 4px 6px; border-radius: 8px; text-shadow: 0 0 5px var(--bg), 0 0 2px var(--bg), 0 1px 9px var(--bg); }
+  button.tag { pointer-events: auto; min-height: 44px; } button.tag:active { background: rgb(255 255 255 / .12); }
+  .tag b, .tag span, .tag i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tag b { font-weight: 600; } .tag span, .tag i { font-size: 13px; font-style: normal; color: #bfc1c6; } .tag i { color: var(--link); }
+  .tag.mini { min-height: 0; font-size: 13px; } .tag.mini span, .tag.mini i { display: none; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+</style>
+<div id="stage"><canvas id="gl" aria-hidden="true"></canvas><button id="gate" role="switch" aria-label="Zdieľanie" aria-checked="false"></button><div id="tags"></div></div>
+<script nonce="{{nonce}}">
+  // To, čo si scéna berie zo svojej stránky. Vo Windows je to index.html.
+  let shown = false, now = null;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), percent = (m) => m.percent, doing = (d) => d.sub;
+  const MODES = { read: ["Iba čítať"], upload: ["Čítať a nahrávať nové"], full: ["Čítať, nahrávať aj mazať"] };
+</script>
+<script nonce="{{nonce}}">{{space}}</script>
+<script nonce="{{nonce}}">
+  const tell = (what, id = "") => window.Phone?.tap(what, String(id));
+  // Volá ich appka cez evaluateJavascript.
+  function put(s) {
+    now = s; const css = document.documentElement.style; css.setProperty("--bg", s.look.bg); css.setProperty("--link", s.look.link);
+    document.getElementById("gate").setAttribute("aria-checked", !!s.enabled);
+    Space.still.force = s.calm; if (!Space.on && !Space.show(true)) return tell("broken");
+    Space.sync(s, s.rows, s.look);
+  }
+  function run(v) { shown = v; Space.wake(); }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || !now) return; const d = b.dataset;
+    if (b.id === "gate") tell("gate"); else if (d.openshare !== undefined) tell("folder", now.shares[+d.openshare].path); else if (d.peer) tell("device", d.peer); else if (d.pair) tell("device", d.pair);
+  });
+</script></html>

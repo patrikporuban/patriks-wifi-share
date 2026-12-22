@@ -1,6 +1,6 @@
 /* 3D pohľad na zapojenie. Čisté WebGL2, bez knižníc a bez sťahovania čohokoľvek zo siete.
    Predmety kreslí karta, názvy a tlačidlá sú obyčajné HTML nad nimi, takže fungujú aj z klávesnice.
-   Volá ho index.html: Space.sync(stav, riadky, farby), Space.show(zapnúť), Space.wake(). */
+   Vo Windows ho volá index.html, v mobile assets/space.html: Space.sync(stav, riadky, farby), Space.show(zapnúť), Space.wake(). */
 const Space = (() => {
   "use strict";
   const FOV = 0.56, GATE = [0, 1.2, 0], TAU = Math.PI * 2, HOME = { yaw: 0, pitch: 0.58, zoom: 1 };
@@ -150,12 +150,32 @@ const Space = (() => {
 
   /* ---------- scéna ---------- */
   const nodes = new Map(), glows = []; let shocks = [], sparks = [], col = null;
-  const cam = { ...HOME, yawTo: 0, pitchTo: HOME.pitch, zoomTo: 1, far: 0, farTo: 15, intro: 1 };
-  let on = false, live = false, armed = false, gate = 0, gateWait = 0, power = 0, lift = 0, raf = 0, last = 0, t = 0, lost = false, busyUntil = 0, hover = null, drag = null, view = null, first = true, outer = 6;
+  const cam = { ...HOME, yawTo: 0, pitchTo: HOME.pitch, zoomTo: 1, far: 0, farTo: 15, z: 0, zTo: 0, intro: 1 };
+  let on = false, live = false, armed = false, gate = 0, gateWait = 0, power = 0, lift = 0, raf = 0, last = 0, t = 0, lost = false, fresh = true, busyUntil = 0, hover = null, drag = null, view = null, first = true, outer = 6, tall = false, fitted = {}, args = null, pinch = null;
+  const TOPS = { folder: 0.96, phone: 1.32, screen: 1.46, box: 0.45 }, home = () => (tall ? 0.78 : HOME.pitch), touch = matchMedia("(hover: none)");
 
   const WIDE = { folder: 0.82, phone: 0.56, screen: 0.94, box: 0.74 };
+  // Displej na výšku: priečinky stoja v radoch za konektorom, zariadenia pred ním.
+  function rowsOf(list, side) {
+    const n = list.length, cap = n === 4 ? 2 : n <= 6 ? 3 : n <= 12 ? 4 : n <= 20 ? 5 : 7, s = cap <= 3 ? 1 : cap === 4 ? 0.8 : cap === 5 ? 0.64 : 0.48, rows = Math.ceil(n / cap), gap = 7 / Math.max(3, cap);
+    list.forEach((d, i) => {
+      const row = Math.floor(i / cap), k = Math.min(cap, n - row * cap), x = (i % cap - (k - 1) / 2) * (cap === 2 ? 3.2 : gap), far = side < 0 ? rows - 1 - row : row;
+      d.to = [x, 0, side * ((side < 0 ? 4.5 : 3.3) + far * (n === 4 ? 3.1 : 2.5 * s) - x * x * 0.05)]; d.size = s * (d.ghost ? 0.86 : 1); d.slot = [i, n]; d.rows = n > 4 ? rows : 1; d.cols = Math.max(2, cap);
+    });
+    return 5;
+  }
+  // Najbližšia kamera, z ktorej je na displeji na výšku vidno všetko aj s menovkami.
+  function fit(w, h) {
+    const list = [...nodes.values()].filter((n) => !n.gone), key = [w, h, ...list.map((n) => n.to.join() + n.size)].join("|"); if (key === fitted.key) return fitted;
+    const cp = Math.cos(home()), sp = Math.sin(home()), f = h / (2 * Math.tan(FOV / 2)), pts = [[1.1, 2.3, 0, 0, 0], [1.1, 0.1, 0.3, 0, 0]];
+    for (const n of list) { const a = Math.abs(n.to[0]) + (WIDE[n.shape] + 0.12) * n.size; pts.push([a, TOPS[n.shape] * n.size, n.to[2], n.side < 0 ? n.h || 44 : 0, 0], [a, 0, n.to[2] + 0.4 * n.size, 0, n.side > 0 ? (n.h || 44) + 6 : 0]); }
+    fitted = { key, far: 40, z: 0 };
+    for (let far = 15; far < 40; far *= 1.03) { const ok = []; for (let z = -4; z <= 4; z += 0.25) if (pts.every(([x, y, q, up, down]) => { const a = y - 0.8, b = q - z, d = far - a * sp - b * cp, v = h / 2 - (a * cp - b * sp) / d * f; return d > 1 && x / d * f < w / 2 - 12 && v - up > 10 && v + down < h - 10; })) ok.push(z); if (ok.length) return Object.assign(fitted, { far, z: ok[ok.length >> 1] }); }
+    return fitted;
+  }
   // Stĺpec predmetov na jednej strane. Pri väčšom počte sa zmenšia a rozložia do viacerých radov.
   function layout(list, side) {
+    if (tall) return rowsOf(list, side);
     const n = list.length, s = n <= 4 ? 1 : n <= 12 ? 0.76 : 0.56, gap = 2.15 * s, cap = Math.floor(6.6 / gap) + 1; let far = 4.5;
     list.forEach((d, i) => {
       const row = Math.floor(i / cap), k = Math.min(cap, n - row * cap), j = i % cap, z = (j - (k - 1) / 2) * gap + (k > 1 ? -0.2 : 0.35) + (row % 2) * gap * 0.35;
@@ -166,18 +186,19 @@ const Space = (() => {
   }
   function sync(s, rows, look) {
     if (!gl) return;
+    args = [s, rows, look]; tall = stage.clientWidth < stage.clientHeight * 0.85;
     col = { read: rgb(look.read), write: rgb(look.write), part: rgb(look.part), bg: rgb(look.bg), plate: rgb(look.plate) };
-    const was = live; live = s.status === "on"; armed = !!s.enabled;
+    const was = live; live = s.status === "on"; armed = !!s.enabled; const reach = live || !!s.reach;      // reach: zariadenia sú dostupné aj bez zapnutého zdieľania (mobil)
     const flowing = new Map(s.devices.filter((d) => d.active && d.share).map((d) => [d.share, d.direction])), kind = (sh) => (sh.mode === "read" ? "read" : "write");
     const left = s.shares.map((sh, i) => { const ok = sh.enabled && sh.exists; return { key: "s" + sh.path, shape: "folder", name: sh.name, link: live && ok, dim: !ok, color: kind(sh), flow: live && ok ? flowing.get(sh.path) : null,
       html: `<b>${esc(sh.name)}</b><span class="${sh.exists ? "" : "bad"}">${!sh.exists ? "Priečinok sa nenašiel" : sh.enabled ? MODES[sh.mode][0] : "Vypnutý"}</span>`, act: ["openshare", i] }; });
     const shapeOf = (k) => (k === "android" ? "phone" : k === "windows" ? "screen" : "box");
     const right = rows.map((d) => { const p = s.paired.find((x) => x.fp === d.key), sh = s.shares.find((x) => x.path === d.share);
-      return { key: "d" + d.key, shape: d.fast ? shapeOf(p?.kind) : "box", name: d.name, link: live && d.online, dim: !d.online, color: d.mine ? (d.mine.direction === "up" ? "write" : "read") : sh ? kind(sh) : "read", flow: live && d.active ? d.direction : null,
+      return { key: "d" + d.key, shape: d.fast ? shapeOf(p?.kind) : "box", name: d.name, link: reach && d.online, dim: !d.online, color: d.mine ? (d.mine.direction === "up" ? "write" : "read") : sh ? kind(sh) : "read", flow: reach && d.active ? d.direction : null,
         pct: d.active ? (d.mine ? percent(d.mine) : d.percent) : null, html: `<b>${esc(d.name)}</b><span class="${d.broken && !d.active ? "bad" : ""}">${esc(doing(d))}</span>`, act: d.fast ? ["peer", d.key] : null }; });
     const pr = s.pairing && ["connecting", "compare", "waiting"].includes(s.pairing.state) ? s.pairing : null; let beam = null;
-    if (live) for (const d of s.nearby) { const n = { key: "n" + d.id, shape: shapeOf(d.kind), name: d.name, ghost: true, color: "read", html: `<b>${esc(d.name)}</b><i>Prepojiť</i>`, act: ["pair", d.id], label: `Prepojiť so zariadením ${d.name}` }; if (pr && !beam && d.name === pr.name) beam = n; right.push(n); }
-    if (pr && !beam && live) right.push(beam = { key: "p", shape: shapeOf(pr.kind), name: pr.name, ghost: true, color: "read", html: `<b>${esc(pr.name)}</b><span>Prepája sa</span>`, act: null });
+    if (reach) for (const d of s.nearby) { const n = { key: "n" + d.id, shape: shapeOf(d.kind), name: d.name, ghost: true, color: "read", html: `<b>${esc(d.name)}</b><i>Prepojiť</i>`, act: ["pair", d.id], label: `Prepojiť so zariadením ${d.name}` }; if (pr && !beam && d.name === pr.name) beam = n; right.push(n); }
+    if (pr && !beam && reach) right.push(beam = { key: "p", shape: shapeOf(pr.kind), name: pr.name, ghost: true, color: "read", html: `<b>${esc(pr.name)}</b><span>Prepája sa</span>`, act: null });
     if (beam) beam.beam = true;
     // vzadu tie, čo tu nie sú, potom nájdené a vpredu pripojené
     const back = (d) => (d.dim ? 0 : d.ghost ? 1 : 2); outer = Math.max(layout(left, -1), layout([...right].sort((a, b) => back(a) - back(b)), 1));
@@ -207,6 +228,11 @@ const Space = (() => {
   const shock = (x, z, amp) => { shocks.push({ x, z, r: 0.2, amp }); if (shocks.length > 4) shocks.shift(); };
   function burst(p, c, n, v) { if (!still.matches) for (let i = 0; i < n; i++) { const a = Math.random() * TAU, u = 0.35 + Math.random(), y = 0.5 + Math.random() * 1.4; sparks.push({ p: p.slice(), v: [Math.cos(a) * u * v, y * v, Math.sin(a) * u * v], life: 1, k: 1.1 + Math.random() * 1.2, c: Math.random() < 0.35 ? [1, 1, 1] : c }); } if (sparks.length > 400) sparks.splice(0, sparks.length - 400); }
   function curveOf(n) {
+    if (tall) {
+      const [x, , z] = n.pos, o = clamp(x * 0.17, -0.62, 0.62);
+      if (n.side < 0) { const e = [x, 0.3 * n.s, z + 0.3 * n.s], g = [o, GATE[1] + 0.94, 0]; return [e, [x, 0.12, z + 1.5], [o, g[1] + 0.95, -0.7], g]; }
+      const e = [x, TOPS[n.shape] * n.s, z], g = [o, GATE[1] - 0.94, 0.05]; return [g, [o, 0.1, Math.max(1.2, z * 0.62)], [x, e[1] + 0.8 * n.s, z - 0.7], e];
+    }
     const [i, k] = n.slot, o = k < 2 ? 0 : (i / (k - 1) - 0.5) * Math.min(0.9, (k - 1) * 0.28), q = n.side, near = [q * 0.96, GATE[1] - o, 0], [x, , z] = n.pos, h = 0.42 * n.s, end = [x - q * 0.5 * n.s, h, z];
     const a = [near[0] + q * 1.5, near[1], 0], b = [end[0] - q * 1.7, 0.16, z];
     return q < 0 ? [end, b, a, near] : [near, a, b, end];
@@ -218,20 +244,20 @@ const Space = (() => {
     if (gateWait > 0 && !jump) gateWait -= dt; const shut = live && (gateWait <= 0 || jump), before = gate;
     gate = go(gate, shut ? 1 : 0, shut ? 5 : 3.2);
     if (shut && before < 1 && gate === 1) { shock(0, 0, 1.25); burst([0, GATE[1], 0.36], col.read, 22, 1.7); burst([0, GATE[1], 0.36], col.write, 22, 1.7); stir(1500); }
-    power += ((live ? gate : 0) - power) * (jump ? 1 : 1 - Math.exp(-dt * 4)); lift += ((byId("gate").matches(":hover") ? 1 : 0) - lift) * k;
+    power += ((live ? gate : 0) - power) * (jump ? 1 : 1 - Math.exp(-dt * 4)); lift += ((!touch.matches && byId("gate").matches(":hover") ? 1 : 0) - lift) * k;
     for (const n of [...nodes.values()]) {
       if (jump) n.wait = 0;                  // bez animácií sa na nič nečaká
       if (n.wait > 0 && !n.gone) { n.wait -= dt; if (n.in === 0) continue; }
       n.in = go(n.in, n.gone ? 0 : 1, n.gone ? 3.5 : 2.1); if (n.gone && n.in <= 0) { drop(n); continue; }
       n.pos = mix3(n.pos, n.to, k * 0.7); n.s = mix(n.s, n.size, k); n.up = mix(n.up, hover === n || document.activeElement === n.tag ? 1 : 0, k);
       const want = n.linked && !(n.wait > 0) ? 1 : 0, old = n.link; n.link = go(n.link, want, want ? 1.9 : 3);
-      if (want && old < 1 && n.link === 1 && n.side > 0 && !jump) { n.plug = 1; shock(n.pos[0], n.pos[2], 0.75); burst([n.pos[0] - n.side * 0.5 * n.s, 0.45, n.pos[2]], col[n.color], 16, 1.1); }
+      if (want && old < 1 && n.link === 1 && n.side > 0 && !jump) { n.plug = 1; shock(n.pos[0], n.pos[2], 0.75); burst(curveOf(n)[3], col[n.color], 16, 1.1); }
       n.plug = Math.max(0, n.plug - dt * 1.8); n.flowOn = go(n.flowOn, n.flow ? 1 : 0, 3); n.beamOn = go(n.beamOn, n.beam ? 1 : 0, 1.6); if (n.flow) n.dir = n.flow === "up" ? -1 : 1;
     }
     for (const s of shocks) { s.r += dt * 6.2; s.amp *= Math.exp(-dt * 1.7); } shocks = shocks.filter((s) => s.amp > 0.03);
     for (const p of sparks) { p.life -= dt * p.k; p.v[1] -= dt * 4.2; for (let i = 0; i < 3; i++) p.p[i] += p.v[i] * dt; if (p.p[1] < 0.03) { p.p[1] = 0.03; p.v[1] *= -0.35; } } sparks = sparks.filter((p) => p.life > 0);
     if (drag === null) cam.yaw += (cam.yawTo - cam.yaw) * k; else cam.yaw = cam.yawTo;
-    cam.pitch += (cam.pitchTo - cam.pitch) * k; cam.zoom += (cam.zoomTo - cam.zoom) * k; cam.far = cam.far ? mix(cam.far, cam.farTo, k * 0.5) : cam.farTo; cam.intro = jump ? 0 : cam.intro * Math.exp(-dt * 2.4);
+    cam.pitch += (cam.pitchTo - cam.pitch) * k; cam.zoom += (cam.zoomTo - cam.zoom) * k; cam.far = cam.far ? mix(cam.far, cam.farTo, k * 0.5) : cam.farTo; cam.z += (cam.zTo - cam.z) * k * 0.5; cam.intro = jump ? 0 : cam.intro * Math.exp(-dt * 2.4);
   }
   const screen = (p) => { const m = view.vp, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * view.w / 2 + view.w / 2, view.h / 2 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * view.h / 2, w]; };
   function solid(name, m, c, { emit = 0, alpha = 1 } = {}) { const { u } = P.solid; gl.uniformMatrix4fv(u.uM, false, m); gl.uniform3fv(u.uCol, c); gl.uniform1f(u.uEmit, emit); gl.uniform1f(u.uAlpha, alpha); gl.bindVertexArray(M[name].v); gl.drawArrays(gl.TRIANGLES, 0, M[name].n); }
@@ -240,7 +266,7 @@ const Space = (() => {
     const s = n.s * spring(clamp(n.in, 0, 1)), a = n.ghost ? 0.42 + 0.2 * n.up + 0.14 * n.beamOn * (1 + Math.sin(t * 5)) : 1, o = { alpha: a };
     const float = n.ghost && !still.matches ? 0.06 + 0.05 * Math.sin(t * 1.6 + n.phase * 9) : 0, y = 0.1 * n.up + float + 0.14 * n.plug * Math.sin(n.plug * Math.PI);
     const body = n.dim ? col.part : mix3(col.part, [1, 1, 1], 0.1), tint = n.dim ? mix3(col.part, [1, 1, 1], 0.1) : col[n.color], hot = n.dim ? 0 : 0.04 + 0.12 * n.link + 0.14 * n.flowOn * (0.5 + 0.5 * Math.sin(t * 6)) + 0.5 * n.plug;
-    const root = place([n.pos[0], y + LIFTS[n.shape] * s, n.pos[2]], cam.yaw * 0.72 - n.side * 0.34, 0, s);
+    const root = place([n.pos[0], y + LIFTS[n.shape] * s, n.pos[2]], cam.yaw * 0.72 - (tall ? n.pos[0] * 0.09 : n.side * 0.34), 0, s);
     if (n.shape === "folder") { solid("folder", root, mix3(tint, [0, 0, 0], 0.28), o); solid("flap", mul(root, place([0, 0.01, 0.1], 0, 0.2 + 0.16 * n.up)), tint, { ...o, emit: hot * 0.45 }); }
     else if (n.shape === "phone") { const m = move(root, 0, 0, 0, -0.14); solid("phone", m, body, o); solid("phoneGlass", move(m, 0, 0, 0.052), tint, { ...o, emit: hot }); }
     else if (n.shape === "screen") { const m = move(root, 0, 0.12, 0, -0.06); solid("foot", move(root, 0, -0.82, 0, -Math.PI / 2), body, o); solid("neck", move(root, 0, -0.62, -0.05), body, o); solid("screen", m, body, o); solid("screenGlass", move(m, 0, 0, 0.052), tint, { ...o, emit: hot }); }
@@ -249,7 +275,7 @@ const Space = (() => {
   function cable(n, c, grow, { dash = 0, alpha = 1, r = 0.055 } = {}) {
     const { u } = P.cable, len = c.slice(1).reduce((a, p, i) => a + Math.hypot(...sub(p, c[i])), 0) * 0.92;
     gl.uniform3fv(u.uC, c.flat()); gl.uniform1f(u.uGrow, grow); gl.uniform1f(u.uR, r * Math.sqrt(n.s)); gl.uniform1f(u.uLen, len); gl.uniform1f(u.uTime, still.matches ? 0.3 : t * 1.05 * (n.dir || 1)); gl.uniform1f(u.uFlow, n.flowOn); gl.uniform1f(u.uDash, dash);
-    gl.uniform3fv(u.uCol, live ? col[n.color] : mix3(col.bg, [1, 1, 1], 0.2)); gl.uniform1f(u.uEmit, 0.1 + 0.18 * power); gl.uniform1f(u.uAlpha, alpha); gl.bindVertexArray(cableVao); gl.drawArrays(gl.TRIANGLES, 0, cableCount);
+    gl.uniform3fv(u.uCol, live || n.flow ? col[n.color] : mix3(col.bg, [1, 1, 1], 0.2)); gl.uniform1f(u.uEmit, 0.1 + 0.18 * power); gl.uniform1f(u.uAlpha, alpha); gl.bindVertexArray(cableVao); gl.drawArrays(gl.TRIANGLES, 0, cableCount);
     const shine = [1, 1, 1].map((w, i) => mix(col[n.color][i], w, 0.35));
     if (n.flowOn > 0.02 && !still.matches) for (let i = 0; i < 7; i++) { let f = ((i / 7 + t * 0.26 * (n.dir || 1)) % 1 + 1) % 1; glows.push([...bez(c, f * grow), 0.3, ...shine, 0.5 * n.flowOn * Math.sin(f * Math.PI) ** 0.5]); }
     if (grow > 0.01 && grow < 0.995) glows.push([...bez(c, grow), 0.62, ...shine, 0.95]);
@@ -260,9 +286,10 @@ const Space = (() => {
   function draw() {
     const w = stage.clientWidth, h = stage.clientHeight, q = Math.min(2, devicePixelRatio || 1); if (!w || !h) return;
     if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); }
-    const tan = Math.tan(FOV / 2), aspect = w / h; cam.farTo = Math.max((outer + 0.75) / (1 - Math.min(0.42, 350 / w)) / (tan * aspect), 8.4 / (2 * tan));
+    const tan = Math.tan(FOV / 2), aspect = w / h; if (tall !== w < h * 0.85 && args) sync(...args);
+    if (tall) { const v = fit(w, h); cam.farTo = v.far * (1 + 0.45 * Math.sin(cam.yaw) ** 2); cam.zTo = v.z; if (fresh) { cam.z = v.z; cam.far = cam.farTo; } } else { cam.zTo = 0; cam.farTo = Math.max((outer + 0.75) / (1 - Math.min(0.42, 350 / w)) / (tan * aspect), 8.4 / (2 * tan)); } fresh = false;
     const sway = still.matches || drag ? 0 : 0.07 * Math.sin(t * 0.21), yaw = cam.yaw + sway - cam.intro * 0.55, pitch = Math.min(1.35, cam.pitch + cam.intro * 0.45), far = cam.far / cam.zoom * (1 + cam.intro * 0.4);
-    const at = [0, 0.8, 0], eye = [at[0] + far * Math.sin(yaw) * Math.cos(pitch), at[1] + far * Math.sin(pitch), at[2] + far * Math.cos(yaw) * Math.cos(pitch)];
+    const at = [0, 0.8, cam.z], eye = [at[0] + far * Math.sin(yaw) * Math.cos(pitch), at[1] + far * Math.sin(pitch), at[2] + far * Math.cos(yaw) * Math.cos(pitch)];
     view = { w, h, q, eye, yaw, vp: mul(perspective(FOV, aspect, 0.5, 140), lookAt(eye, at)) }; glows.length = 0;
     const list = [...nodes.values()].filter((n) => n.in > 0);
     gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -290,6 +317,7 @@ const Space = (() => {
   }
   // Menovky vedľa predmetov. Keď sa prekrývajú, prednosť má tá, na ktorú sa ukazuje, potom prenosy a bližšie predmety.
   function label(list) {
+    const most = tall ? `${Math.min(176, Math.floor(view.w / Math.max(2, ...list.map((n) => (n.rows > 1 && n.cols > 4 ? 4 : n.slot[1] < 2 ? 2 : n.cols || 2)))) - 10)}px` : ""; if (tags._most !== most) { tags._most = most; tags.style.setProperty("--most", most || "176px"); for (const n of list) n.w = 0; }
     const g = screen(GATE), size = 2.1 / (2 * Math.tan(FOV / 2) * g[2]) * view.h, b = byId("gate").style;
     b.left = `${g[0] - size / 2}px`; b.top = `${g[1] - size / 2}px`; b.width = b.height = `${size}px`;
     const used = [[g[0] - size / 2, g[1] - size / 2, g[0] + size / 2, g[1] + size / 2]];
@@ -301,9 +329,10 @@ const Space = (() => {
       if (!n.w) { n.w = n.tag.offsetWidth; n.h = n.tag.offsetHeight; }
       const out = n.c[0] < view.w / 2 ? -1 : 1, tight = n.rows > 1;
       let x = tight ? n.c[0] - n.w / 2 : out < 0 ? n.c[0] - n.r - n.w : n.c[0] + n.r, y = tight ? n.c[1] + n.r * 0.75 : n.c[1] - n.h / 2;
+      if (tall) { x = n.c[0] - n.w / 2; y = n.side < 0 ? screen([n.pos[0], TOPS[n.shape] * n.s, n.pos[2]])[1] - n.h - 2 : screen([n.pos[0], 0, n.pos[2] + 0.35 * n.s])[1] + 5; }
       x = clamp(x, 6, view.w - n.w - 6); const box = [x, y, x + n.w, y + n.h], clash = used.some((r) => box[0] < r[2] - 2 && box[2] > r[0] + 2 && box[1] < r[3] - 2 && box[3] > r[1] + 2) || y < 0 || y + n.h > view.h;
       if (!clash) used.push(box);
-      const st = n.tag.style; st.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; st.textAlign = tight ? "center" : out < 0 ? "right" : "left"; st.opacity = clash ? 0 : clamp(n.in * 1.6 - 0.6, 0, 1) * (n.dim ? 0.72 : 1); st.pointerEvents = clash ? "none" : "";
+      const st = n.tag.style; st.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; st.textAlign = tight || tall ? "center" : out < 0 ? "right" : "left"; st.opacity = clash ? 0 : clamp(n.in * 1.6 - 0.6, 0, 1) * (n.dim ? 0.72 : 1); st.pointerEvents = clash ? "none" : "";
     }
   }
 
@@ -322,24 +351,28 @@ const Space = (() => {
   function show(v) {
     if (v === on) return on; if (v && !init()) return false;
     on = v; stage.classList.toggle("d3", v);
-    if (v) { Object.assign(cam, { ...HOME, yawTo: 0, pitchTo: HOME.pitch, zoomTo: 1, far: 0, intro: 1 }); for (const n of [...nodes.values()]) drop(n); first = true; live = false; gate = power = 0; shocks = []; sparks = []; last = performance.now(); stir(3000); }
-    else { const b = byId("gate").style; b.left = b.top = b.width = b.height = ""; hover = drag = null; }
+    if (v) { fresh = true; tall = stage.clientWidth < stage.clientHeight * 0.85; Object.assign(cam, { ...HOME, pitch: home(), yawTo: 0, pitchTo: home(), zoomTo: 1, far: 0, intro: 1 }); for (const n of [...nodes.values()]) drop(n); first = true; live = false; gate = power = 0; shocks = []; sparks = []; last = performance.now(); stir(3000); }
+    else { const b = byId("gate").style; b.left = b.top = b.width = b.height = ""; hover = drag = pinch = null; }
     return on;
   }
 
   /* ---------- myš ---------- */
   function hit(e) { if (!view) return null; const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return [...nodes.values()].filter((n) => n.c && !n.gone && n.act && Math.hypot(n.c[0] - x, n.c[1] - y) < n.r).sort((a, b) => a.c[2] - b.c[2])[0] || null; }
   function listen() {
-    cv.addEventListener("pointerdown", (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, far: 0 }; cv.setPointerCapture(e.pointerId); wake(); });
+    let tapped = 0; const reset = () => { cam.yaw = ((cam.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI; Object.assign(cam, { yawTo: 0, pitchTo: home(), zoomTo: 1 }); stir(1200); wake(); };
+    const fingers = new Map(), span = () => { const [a, b] = fingers.values(); return Math.hypot(a.x - b.x, a.y - b.y); };
+    cv.addEventListener("pointerdown", (e) => { if (e.button) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId); if (fingers.size === 2) { pinch = { from: span(), zoom: cam.zoomTo }; if (drag) drag.far = 99; return; } if (fingers.size > 2) return; drag = { x: e.clientX, y: e.clientY, far: 0 }; wake(); });
     cv.addEventListener("pointermove", (e) => {
-      if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy); if (drag.far > 4) { cam.yawTo -= dx * 0.0065; cam.pitchTo = clamp(cam.pitchTo + dy * 0.005, 0.1, 1.3); cv.style.cursor = "grabbing"; } }
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) { if (fingers.size === 2) cam.zoomTo = clamp(pinch.zoom * span() / Math.max(20, pinch.from), 0.55, 2.6); }
+      else if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy); if (drag.far > 4) { cam.yawTo -= dx * 0.0065; cam.pitchTo = clamp(cam.pitchTo + dy * 0.005, 0.1, 1.3); cv.style.cursor = "grabbing"; } }
       else { hover = hit(e); cv.style.cursor = hover ? "pointer" : "grab"; }
       stir(600); wake();
     });
-    const up = (e) => { const d = drag; drag = null; cv.style.cursor = "grab"; if (d && d.far <= 4 && e.type === "pointerup") hit(e)?.tag.click(); wake(); };
+    const up = (e) => { fingers.delete(e.pointerId); if (pinch) { if (!fingers.size) pinch = drag = null; return wake(); } const d = drag; drag = null; cv.style.cursor = "grab"; if (d && d.far <= 4 && e.type === "pointerup") { const n = hit(e); if (n) n.tag.click(); else if (e.pointerType === "touch") { if (e.timeStamp - tapped < 350) reset(); tapped = e.timeStamp; } } wake(); };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("pointerleave", () => { if (!drag) hover = null; });
     cv.addEventListener("wheel", (e) => { e.preventDefault(); cam.zoomTo = clamp(cam.zoomTo * Math.exp(-e.deltaY * 0.0011), 0.55, 2.6); stir(600); wake(); }, { passive: false });
-    cv.addEventListener("dblclick", (e) => { if (!hit(e)) { cam.yaw = ((cam.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI; Object.assign(cam, { yawTo: 0, pitchTo: HOME.pitch, zoomTo: 1 }); stir(1200); wake(); } });
+    cv.addEventListener("dblclick", (e) => { if (!hit(e)) reset(); });
     tags.addEventListener("pointerover", (e) => { const g = e.target.closest(".tag"); hover = [...nodes.values()].find((n) => n.tag === g) || null; stir(500); wake(); });
     tags.addEventListener("pointerout", () => { hover = null; }); tags.addEventListener("focusin", () => { stir(500); wake(); });
     byId("gate").addEventListener("pointerenter", () => { stir(500); wake(); }); document.addEventListener("visibilitychange", wake);
