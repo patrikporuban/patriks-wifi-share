@@ -1,0 +1,16 @@
+# zostavené súbory
+dist/
+build/
+__pycache__/
+*.spec
+
+# kľúče a nastavenia, ktoré patria jednému počítaču
+*.pem
+*.jks
+*.keystore
+config.json
+*.log
+local.properties
+
+# pracovné návrhy vzhľadu
+navrhy.html

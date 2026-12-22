@@ -1,0 +1,15 @@
+{
+  "na": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nb": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "fpA": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "fpB": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "commit": "a93cf315ab96fe6c50553edfc8dba7d8b0f4c5ef2ed657785b0f80c70f458e07",
+  "code": "524733",
+  "partial": {
+    "peer_fp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "target": "Inbox/x/b.zip",
+    "size": 10,
+    "mtime": 1766400000,
+    "name": ".wfs-be8528fbc5b797aa.part"
+  }
+}

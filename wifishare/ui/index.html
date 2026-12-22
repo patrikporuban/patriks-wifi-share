@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patrik's WiFi Share</title>
+<style>
+  :root {
+    --read: #4169e1; --write: #8b5cf6; --bg: #313235; --part: #424449; --plate: #e9eaf0; --on-read: #fff;   /* prepíše téma */
+    --part-hi: color-mix(in srgb, var(--part) 90%, #fff);
+    --well: color-mix(in srgb, var(--bg) 62%, #000);
+    --panel: color-mix(in srgb, var(--bg) 82%, #000);
+    --wire: color-mix(in srgb, var(--bg) 81%, #fff);
+    --link: color-mix(in srgb, var(--read) 45%, #fff);
+    --text: #ececee; --soft: #bfc1c6; --bad: #ff9c94;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; display: flex; flex-direction: column; }
+  button, input { font: inherit; color: inherit; }
+  button { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  svg { display: block; }
+  [hidden] { display: none !important; }
+
+  /* plocha s káblami */
+  .stage { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 262px minmax(240px, 1fr) 262px; }
+  .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .wires path { fill: none; stroke: var(--wire); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .wires .thin { stroke-width: 3; } .wires .thick { stroke-width: 8; }
+  .wires .read { stroke: var(--read); } .wires .write { stroke: var(--write); }
+  .wires .idle { stroke-width: 4; stroke-dasharray: 0.1 11; }
+  .wires .flow { stroke: #e6eaff; stroke-dasharray: 2 26; animation: flow 1s linear infinite; }
+  .wires .flow.up { animation-direction: reverse; }
+  @keyframes flow { to { stroke-dashoffset: -28; } }
+
+  .col { min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 22px; padding: 28px 8px 28px 28px; }
+  .col::-webkit-scrollbar { display: none; }
+  .col::before, .col::after { content: ""; margin: auto 0; }        /* stred, ale pri pretečení sa dá posunúť */
+  .col.right { padding: 28px 28px 28px 8px; }
+  .col.more { -webkit-mask-image: linear-gradient(transparent, #000 34px calc(100% - 34px), transparent); mask-image: linear-gradient(transparent, #000 34px calc(100% - 34px), transparent); }
+
+  .part { flex: none; background: var(--part); border-radius: 4px 14px 14px 4px; }
+  .part.dim { background: color-mix(in srgb, var(--part) 50%, var(--bg)); } .part.dim > .head { color: #b0b2b7; }
+  .part.dim .sub { color: #a6a8ad; }
+  .head { display: block; width: 100%; padding: 11px 14px 12px; border-radius: inherit; }
+  .head:hover { background: var(--part-hi); }
+  .head b { display: block; font-weight: 600; } .head b, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { display: block; color: var(--soft); font-size: 13px; } .sub.bad { color: var(--bad); }
+
+  /* šesť a viac priečinkov: nízke riadky a spoločný zväzok káblov */
+  .tight { gap: 5px; }
+  .tight .part { border-radius: 3px 9px 9px 3px; }
+  .tight .part:not(.open) .head { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; }
+  .tight .part:not(.open) .head b { flex: 1; }
+
+  .part.open { background: var(--part-hi); } .part.open .head:hover { background: none; }
+  .body { padding: 2px 14px 14px; }
+  .body input { width: 100%; background: var(--well); border: 0; border-radius: 5px; padding: 7px 10px; margin-bottom: 4px; user-select: text; }
+  .path { font-size: 12.5px; color: var(--soft); overflow-wrap: anywhere; margin-bottom: 10px; }
+  .opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 0; color: #d3d4d8; }
+  .opt i { width: 16px; height: 16px; border-radius: 50%; background: var(--well); flex: none; }
+  .opt[aria-checked=true] { color: #fff; font-weight: 600; } .opt[aria-checked=true] i { border: 4.5px solid var(--c); background: #fff; }
+  .acts { display: flex; gap: 16px; margin-top: 10px; } .acts button { color: var(--link); } .acts button:hover { text-decoration: underline; } .acts .rm { color: var(--bad); margin-left: auto; }
+
+  .right .part { border-radius: 14px 4px 4px 14px; }
+  .right input { width: 100%; background: var(--well); border: 0; border-radius: 5px; padding: 3px 8px; user-select: text; }
+
+  .right.tight .part { border-radius: 9px 3px 3px 9px; } .right.tight .sub { flex: none; max-width: 60%; }
+
+  /* nájdené zariadenia ležia priamo na ploche, dosku a kábel dostanú až po prepojení */
+  .found { flex: none; padding: 0 14px; color: var(--soft); } .found > span { display: block; font-size: 13px; margin-bottom: 2px; }
+  .found button { display: flex; gap: 12px; width: 100%; padding: 5px 0; border-radius: 4px; } .found b { flex: 1; min-width: 0; font-weight: 400; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .found i { font-style: normal; color: var(--link); } .found button:hover i { text-decoration: underline; }
+  .aside { flex: none; padding: 0 14px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; } .aside button { border-radius: 4px; } .aside button:hover { color: var(--text); text-decoration: underline; }
+  .note + .aside { padding: 0; } .found + .aside { margin-top: -12px; } .tight .found { margin-top: 10px; } .tight .aside { margin-top: 0; }
+
+  .note { color: var(--soft); } .note b { display: block; color: var(--text); font-size: 16px; font-weight: 600; margin-bottom: 3px; }
+  .note .copy { display: block; margin-top: 10px; color: var(--link); font-weight: 600; user-select: text; }
+
+  /* konektor */
+  .mid { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; min-width: 0; }
+  .gate { width: 124px; height: 124px; border-radius: 32px; background: var(--well); display: grid; place-items: center; transition: background .2s; }
+  .gate:hover { background: color-mix(in srgb, var(--well) 75%, #000); }
+  .gate svg { overflow: visible; }
+  .gate path { transition: transform .22s cubic-bezier(.3, .9, .4, 1), fill .2s; }
+  .gate .l { transform: translateX(-4px); fill: #85878d; } .gate .r { transform: translateX(8px); fill: #85878d; }
+  .armed .gate .l { fill: var(--read); } .armed .gate .r { fill: var(--write); }
+  .live .gate { background: var(--plate); } .live .gate:hover { filter: brightness(1.06); }
+  .live .gate .l, .live .gate .r { transform: none; }
+  /* prebiehajúce prenosy v rohu; keď nič nebeží, nie je tam nič */
+  .moves { position: absolute; z-index: 3; top: 16px; right: 28px; width: 304px; background: var(--panel); border-radius: 12px; }
+  .moves .sum { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border-radius: inherit; } .moves .sum:hover { background: color-mix(in srgb, var(--panel) 90%, #fff); }
+  .moves .sum > span { flex: 1; min-width: 0; } .moves .sum b { display: flex; gap: 10px; font-weight: 600; } .moves .sum b > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .moves .sum b > span:last-child { font-variant-numeric: tabular-nums; } .ring { flex: none; transform: rotate(-90deg); } .ring circle { fill: none; stroke: var(--wire); stroke-width: 4; } .ring .on { stroke: var(--c); }
+  .moves .all { max-height: 330px; overflow-y: auto; padding: 0 14px 12px; scrollbar-color: #55585e transparent; } .moves .all .tr { padding: 10px 0 2px; }
+  .via { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--soft); } .via > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .via svg { flex: none; }
+  .moves .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; } .moves .foot button { color: var(--link); font-size: 13px; } .moves .foot button:hover { text-decoration: underline; }
+  .moving .col.right { padding-top: 88px; padding-bottom: 88px; }         /* rovnako hore aj dole, aby sa karty nepohli */
+
+  .say { height: 0; width: min(300px, 100%); text-align: center; }        /* text nehýbe konektorom, káble mieria doň */
+  .say > div { padding-top: 14px; }
+  .say b { display: block; font-size: 19px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; overflow-wrap: anywhere; } .say span { color: var(--soft); display: block; }
+  .say .row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+
+  .btn { background: var(--part-hi); padding: 8px 16px; border-radius: 18px; white-space: nowrap; } .btn:hover { background: color-mix(in srgb, var(--part-hi) 90%, #fff); }
+  .btn.go { background: var(--read); color: var(--on-read); } .btn.go:hover { background: color-mix(in srgb, var(--read) 90%, #fff); }
+
+  /* spodok */
+  .dock { flex: none; display: flex; align-items: flex-end; gap: 32px; padding: 14px 28px 24px; min-height: 84px; }
+  .fact { min-width: 0; } .fact > span { color: var(--soft); font-size: 13px; display: block; }
+  .fact div { display: flex; align-items: center; gap: 4px; height: 26px; font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .fact .val { user-select: text; }
+  .ib { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--soft); } .ib:hover { background: var(--part); color: #fff; }
+  .dock .end { margin-left: auto; display: flex; gap: 8px; }
+
+  /* bočný panel */
+  .panel { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: 372px; background: var(--panel); padding: 22px 26px; overflow-y: auto; transform: translateX(100%); visibility: hidden; transition: transform .2s ease-out, visibility 0s .2s; scrollbar-color: #55585e transparent; }
+  .panel.show { transform: none; visibility: visible; transition: transform .2s ease-out; }
+  .panel h2 { margin: 0 0 14px; font-size: 19px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .panel h3 { margin: 26px 0 4px; font-size: 14px; font-weight: 600; }
+  .line { display: flex; align-items: center; gap: 14px; padding: 9px 0; } .line > div { flex: 1; min-width: 0; } .line b { font-weight: 400; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .line .wrap, .line b.wrap { white-space: normal; }
+  .field { display: grid; grid-template-columns: 70px 1fr; align-items: center; margin-top: 8px; } .field label { color: var(--soft); }
+  .field input { min-width: 0; background: var(--well); border: 0; border-radius: 5px; padding: 7px 10px; user-select: text; }
+  .sw { width: 42px; height: 24px; border-radius: 12px; background: #5a5d63; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .15s; }
+  .sw[aria-checked=true] { background: var(--read); } .sw[aria-checked=true]::after { left: 21px; }
+  .log { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; color: #d5d6d9; } .log time { color: #a6a8ad; font-variant-numeric: tabular-nums; } .log span { overflow-wrap: anywhere; user-select: text; } .log .blocked { color: var(--bad); }
+
+  /* prepojené zariadenie: jeho priečinky a prenosy */
+  .panel h2 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px; }
+  #panel-dev { display: flex; flex-direction: column; } #panel-dev > * { flex: none; } #panel-dev h2 { margin-bottom: 0; }
+  .tr { padding: 14px 0 2px; } .tr .top { display: flex; gap: 12px; } .tr .top b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { height: 5px; border-radius: 3px; background: var(--wire); margin: 7px 0 6px; overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+  .tr .sub { white-space: normal; } .tr .acts { margin-top: 4px; }
+  .way { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px -6px; } .way span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .files { margin-top: 14px; } .way + .files { margin-top: 0; }
+  .file { display: flex; align-items: center; gap: 12px; content-visibility: auto; contain-intrinsic-height: 34px; padding: 0 2px; }
+  .file .tick { width: 18px; height: 18px; border-radius: 5px; background: color-mix(in srgb, var(--bg) 88%, #fff); flex: none; display: grid; place-items: center; }
+  .file .tick[aria-checked=true] { background: var(--read); color: var(--on-read); } .file .tick[aria-checked=false] svg { display: none; }
+  .file .name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 6px 4px; border-radius: 5px; } .file .name:hover { background: var(--part); }
+  .file .name b { flex: 1; min-width: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file .dir b { font-weight: 600; }
+  .file .name span { color: var(--soft); font-size: 13px; white-space: nowrap; }
+  .panel .note { margin-top: 18px; } .note .btn:not(.go) { color: var(--text); }
+  .tools { position: sticky; bottom: -22px; display: flex; flex-wrap: wrap; gap: 8px; background: var(--panel); margin: 0 -4px; padding: 12px 4px; } .tools:empty { display: none; }
+  .leave { margin-top: auto; padding-top: 18px; color: var(--soft); font-size: 13px; } .leave .acts { margin-top: 4px; }
+
+  /* prepájanie */
+  dialog { width: 400px; max-width: calc(100% - 40px); border: 0; border-radius: 14px; padding: 28px; background: var(--panel); color: var(--text); text-align: center; } dialog::backdrop { background: rgba(18, 19, 21, .55); }
+  dialog:focus, dialog:focus-visible { outline: none; }
+  dialog h2 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; } dialog p { margin: 6px 0 0; text-wrap: balance; } dialog .soft { color: var(--soft); overflow-wrap: anywhere; } dialog .err { color: var(--bad); min-height: 20px; }
+  dialog .code { font-size: 58px; line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; margin: 12px 0 8px; } dialog .code.wait { color: var(--soft); }
+  dialog .row { display: flex; gap: 8px; justify-content: center; margin-top: 20px; }
+  dialog input { width: 210px; margin-top: 16px; background: var(--well); border: 0; border-radius: 5px; padding: 9px 12px; text-align: center; font-size: 16px; user-select: text; }
+
+  .scrim { position: absolute; inset: 0; z-index: 4; background: rgba(18, 19, 21, .55); opacity: 0; pointer-events: none; transition: opacity .2s; } .scrim.show { opacity: 1; pointer-events: auto; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+
+  /* siete */
+  .net { background: var(--part); border-radius: 8px; margin-bottom: 8px; } .net .head { padding: 10px 14px; }
+  .net .body { padding-top: 0; } .net .rules { margin: 12px 0 0; }
+  .rule { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .rule span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select { font: inherit; font-size: 13px; color: var(--text); background: var(--well); border: 0; border-radius: 5px; padding: 5px 6px; width: 168px; color-scheme: dark; }
+  .ownnote { font-size: 13px; color: var(--soft); margin-top: 8px; }
+
+  /* vzhľad */
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 14px; }
+  .themes button { padding: 12px 6px 8px; border-radius: 8px; text-align: center; font-size: 13px; color: #ececee; border: 2px solid transparent; } .themes svg { margin: 0 auto 6px; }
+  .themes button[aria-checked=true], .bgs button[aria-checked=true] { border-color: #ececee; }
+  .bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; } .bgs button { background: var(--part); border-radius: 6px; padding: 6px 2px; text-align: center; font-size: 13px; border: 2px solid transparent; }
+
+  /* spojenie: káble dobehnú ku konektoru, ten zapadne, potom pokračujú k zariadeniam */
+  .snap .wires .solid { stroke-dasharray: 1; animation: draw .45s ease-out both; } .snap .wires .out { animation-delay: .45s; }
+  @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  .snap .gate { animation: snap .5s .28s cubic-bezier(.3, 1.6, .5, 1) both; } @keyframes snap { 0% { transform: scale(1); } 35% { transform: scale(.93); } 100% { transform: scale(1); } }
+  .part.new { animation: appear .35s ease-out; } @keyframes appear { from { opacity: 0; } }
+
+  .toast { position: fixed; z-index: 9; left: 50%; bottom: 96px; transform: translateX(-50%); background: #ececee; color: #1f2022; padding: 8px 16px; border-radius: 18px; opacity: 0; transition: opacity .15s; pointer-events: none; } .toast.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<script id="themes" type="application/json">
+{
+  "royal":    { "name": "Kráľovská", "read": "#4169e1", "write": "#8b5cf6", "bg": "#313235", "part": "#424449", "plate": "#e9eaf0" },
+  "midnight": { "name": "Polnoc",    "read": "#4c7dff", "write": "#b46cff", "bg": "#1d1e23", "part": "#2f3139", "plate": "#e6e7f0" },
+  "lagoon":   { "name": "Lagúna",    "read": "#2a97c4", "write": "#2fbf97", "bg": "#2c3235", "part": "#3d464a", "plate": "#e6eeee" },
+  "forest":   { "name": "Ihličie",   "read": "#56a872", "write": "#d0b04a", "bg": "#2e322f", "part": "#404642", "plate": "#ecefe9" },
+  "dusk":     { "name": "Súmrak",    "read": "#e58a3c", "write": "#dd4f82", "bg": "#343133", "part": "#474345", "plate": "#f2ebeb" },
+  "graphite": { "name": "Grafit",    "read": "#9da1a9", "write": "#eceded", "bg": "#2b2b2d", "part": "#3e3e41", "plate": "#131314" }
+}
+</script>
+<canvas id="bg" aria-hidden="true"></canvas>
+<main class="stage" id="stage">
+  <svg class="wires" id="wires" aria-hidden="true"></svg>
+  <div class="col left" id="shares"></div>
+  <div class="mid">
+    <button class="gate" id="gate" role="switch" aria-checked="false" aria-label="Zdieľanie">
+      <svg width="80" height="80" viewBox="0 0 64 64"><path class="l" d="M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z"/><path class="r" d="M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z"/></svg>
+    </button>
+    <div class="say"><div id="say" aria-live="polite"></div></div>
+  </div>
+  <div class="col right" id="devices"></div>
+  <section class="moves" id="moves" aria-label="Prebiehajúce prenosy" hidden></section>
+</main>
+
+<footer class="dock">
+  <div class="fact" id="addrFact" hidden><span>Adresa</span><div><b class="val" id="url"></b><button class="ib" id="copyUrl" title="Kopírovať adresu" aria-label="Kopírovať adresu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></div></div>
+  <div class="fact" data-ftp><span>Meno</span><div><b class="val" id="user"></b></div></div>
+  <div class="fact" data-ftp><span>Heslo</span><div><b class="val" id="pass">••••••••</b><button class="ib" id="showPass" title="Zobraziť heslo" aria-label="Zobraziť heslo" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M4 4l16 16"/></svg></button></div></div>
+  <div class="end"><button class="btn" data-panel="net">Siete</button><button class="btn" data-panel="log">Aktivita</button><button class="btn" data-panel="set">Nastavenia</button><button class="btn go" data-add>Pridať priečinok</button></div>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel-net" aria-label="Siete"><h2>Siete <button class="btn" data-close>Zavrieť</button></h2><div id="nets"></div></aside>
+<aside class="panel" id="panel-log" aria-label="Aktivita"><h2>Aktivita <button class="btn" data-close>Zavrieť</button></h2><div class="log" id="log"></div></aside>
+<aside class="panel" id="panel-set" aria-label="Nastavenia"><h2>Nastavenia <button class="btn" data-close>Zavrieť</button></h2>
+  <div class="field"><label for="fName">Názov</label><input id="fName" maxlength="40" spellcheck="false" autocomplete="off"></div>
+  <div class="ownnote" id="nameSub"></div>
+  <div class="line"><div><b>Spúšťať s Windows</b><span class="sub">Po prihlásení čaká pri hodinách</span></div><button class="sw" id="auto" role="switch" aria-label="Spúšťať s Windows"></button></div>
+  <div class="line"><div><b>Prístup cez firewall</b><span class="sub" id="fwSub"></span></div><button class="btn" id="fw">Povoliť</button></div>
+  <div class="line"><div><b>Zvuky</b><span class="sub">Spojenie, nové zariadenie, hotový prenos</span></div><button class="sw" id="snd" role="switch" aria-label="Zvuky"></button></div>
+  <h3>Farby</h3><div class="themes" id="themeList" role="radiogroup" aria-label="Farby"></div>
+  <h3>Pozadie</h3><div class="bgs" id="bgList" role="radiogroup" aria-label="Pozadie"></div>
+  <div class="line"><div><b class="wrap">Rovnaký vzhľad na prepojených zariadeniach</b><span class="sub wrap">Farby, pozadie a zvuky zmeníš na jednom, prevezmú ich všetky</span></div><button class="sw" id="shareLook" role="switch" aria-label="Rovnaký vzhľad na prepojených zariadeniach"></button></div>
+  <h3>Sieť</h3>
+  <div class="line"><div><b>Vyhľadávanie v sieti</b><span class="sub wrap">Zariadenia s appkou sa nájdu samy cez mDNS. Keď ho vypneš, nebudeš v sieti vidno ani ty a adresu treba zadať ručne.</span></div><button class="sw" id="disc" role="switch" aria-label="Vyhľadávanie v sieti"></button></div>
+  <h3>Zariadenia bez appky</h3>
+  <div class="line"><div><b>Prístup cez FTP</b><span class="sub wrap" id="ftpSub"></span></div><button class="sw" id="ftp" role="switch" aria-label="Prístup cez FTP"></button></div>
+  <div data-ftp>
+  <div class="line"><div><b class="wrap">Povoliť aj nešifrované FTP</b><span class="sub wrap">Treba ho pre Prieskumníka vo Windows. Heslo aj súbory potom idú po sieti čitateľne.</span></div><button class="sw" id="ftpPlain" role="switch" aria-label="Povoliť aj nešifrované FTP"></button></div>
+  <div class="field"><label for="fUser">Meno</label><input id="fUser" spellcheck="false" autocomplete="off"></div>
+  <div class="field"><label for="fPass">Heslo</label><input id="fPass" type="password" spellcheck="false" autocomplete="off"></div>
+  <div class="field"><label for="fPort">Port</label><input id="fPort" inputmode="numeric" autocomplete="off"></div>
+  <div class="line"><button class="btn" id="newPass">Vytvoriť nové heslo</button></div>
+  </div>
+  <p class="sub" id="ver" style="margin-top:22px"></p>
+</aside>
+<aside class="panel" id="panel-dev" aria-labelledby="devName"><h2><span id="devName"></span> <button class="btn" data-close>Zavrieť</button></h2>
+  <span class="sub" id="devSub"></span><div id="devTr"></div><div id="devList"></div><div class="tools" id="devTools"></div><div class="leave" id="devLeave"></div></aside>
+<dialog id="pair" tabindex="-1" aria-labelledby="pairTitle"></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// Názvy zariadení, priečinkov a súborov prichádzajú z cudzích zariadení: znaky, ktoré menia smer textu, preč.
+const esc = (s) => String(s ?? "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MODES = { read: ["Iba čítať", "Čítať"], upload: ["Čítať a nahrávať nové", "Nahrávať"], full: ["Čítať, nahrávať aj mazať", "Všetko"] };
+const THEMES = JSON.parse($("themes").textContent), BGS = { none: "Žiadne", dots: "Body", waves: "Vlny", veil: "Závoj" };
+const PLUG = (l, r) => `<svg width="38" height="38" viewBox="0 0 64 64"><path fill="${l}" d="M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z"/><path fill="${r}" d="M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z"/></svg>`;
+const CARDS_MAX = 5;                       // viac priečinkov = nízke riadky a zväzok káblov
+const SVG = "http://www.w3.org/2000/svg";
+
+let api = null, state = null, busy = false;
+let rows = [], peer = null, manual = false, lastPair = null, wasPairing = false, codeAt = 0, picking = false;
+let openPath = null, renaming = null, openNet = null, askTrust = false, wasLive = false, known = null, passShown = false, passTimer = 0;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2000); }
+// Prekreslí len to, čo sa zmenilo, a nikdy nie pole, do ktorého sa práve píše.
+function put(el, html) {
+  if (el._html === html || (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) return;
+  const f = document.activeElement?.closest?.("[data-key]"), key = el.contains(f) ? f.dataset.key : null;
+  el.innerHTML = html; el._html = html;
+  if (key) [...el.querySelectorAll("[data-key]")].find((n) => n.dataset.key === key)?.focus();
+}
+
+const num = (v, d = 0) => v.toLocaleString("sk", { maximumFractionDigits: d });
+function size(b) { let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return `${num(b, i && b < 10 ? 1 : 0)} ${["B", "kB", "MB", "GB", "TB"][i]}`; }
+const files = (n) => `${num(n)} ${n === 1 ? "súbor" : n > 1 && n < 5 ? "súbory" : "súborov"}`;
+const eta = (s) => (s < 60 ? `${Math.max(1, Math.ceil(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${num(s / 3600, 1)} h`);
+const percent = (t) => (t.state === "done" ? 100 : t.bytes ? Math.min(99, Math.floor(t.bytes_done * 100 / t.bytes)) : 0);
+const base = (p) => String(p ?? "").split(/[\\/]/).pop();
+const KINDS = { windows: "Windows", android: "Android" };
+const WHY = {
+  unpaired: "Druhé zariadenie ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova.", denied: "Druhé zariadenie to nedovoľuje", notfound: "Už tam nie je",
+  exists: "Súbor s týmto názvom tam už je", badpath: "Tento názov sa tu nedá použiť", busy: "Zariadenie je zaneprázdnené, skús to o chvíľu", io: "Čítanie alebo zápis zlyhal", nospace: "Nie je dosť miesta",
+  changed: "Súbor sa medzitým zmenil", timeout: "Zariadenie neodpovedá", offline: "Zariadenie nie je dostupné", off: "Zdieľanie je vypnuté", gone: "Zariadenie už v sieti nie je",
+  badaddress: "Napíš adresu v tvare 192.168.0.12", outside: "Táto adresa nie je v tvojej sieti", self: "Toto je adresa tohto počítača",
+};
+const why = (code) => (Object.hasOwn(WHY, code) ? WHY[code] : "Nepodarilo sa to, skús to znova");
+
+/* ---------- vykreslenie ---------- */
+function shareHtml(sh, i, tight) {
+  const open = sh.path === openPath, [long, short] = MODES[sh.mode];
+  const sub = !sh.exists ? (tight && !open ? "Chýba" : "Priečinok sa nenašiel") : !sh.enabled ? "Vypnutý" : tight && !open ? short : long;
+  const head = `<button class="head" data-key="h${i}" data-openshare="${i}" aria-expanded="${open}"><b>${esc(sh.name)}</b><span class="sub ${sh.exists ? "" : "bad"}">${sub}</span></button>`;
+  const body = !open ? "" : `<div class="body">
+      <input data-name="${i}" value="${esc(sh.name)}" maxlength="60" spellcheck="false" aria-label="Názov pre druhý počítač">
+      <div class="path">${esc(sh.path)}</div>
+      <div role="radiogroup" aria-label="Čo smie druhý počítač">${Object.entries(MODES).map(([m, [l]]) => `<button class="opt" role="radio" data-key="m${i}${m}" style="--c:var(--${m === "read" ? "read" : "write"})" aria-checked="${sh.mode === m}" data-i="${i}" data-mode="${m}"><i></i>${l}</button>`).join("")}</div>
+      ${sh.own ? `<div class="ownnote">Platí len v sieti ${esc(state.here)}</div>` : ""}
+      <div class="acts"><button data-key="t${i}" data-toggle="${i}">${sh.enabled ? "Vypnúť" : "Zapnúť"}</button><button data-key="o${i}" data-open="${i}">Otvoriť</button><button class="rm" data-remove="${i}">Odobrať</button></div></div>`;
+  return `<div class="part ${open ? "open" : ""} ${sh.enabled && sh.exists ? "" : "dim"}" data-share="${i}">${head}${body}</div>`;
+}
+
+// Pravá strana: prepojené zariadenia (aj keď tu nie sú) a tie, čo sú práve pripojené cez FTP.
+const partly = (t) => t.errors.length > 0 && t.errors.every(([p]) => p);        // zlyhali len niektoré súbory
+const broke = (t) => (partly(t) ? "Časť sa nepreniesla" : "Prenos sa prerušil");
+function rowsOf(s) {
+  const peers = s.paired.map((p) => {
+    const c = s.devices.find((d) => d.fast && d.fp === p.fp), all = s.transfers.filter((t) => t.fp === p.fp), mine = all.find((t) => t.state === "running");
+    return { key: p.fp, fast: true, name: p.name, online: p.online || !!c, mine, broken: all.find((t) => t.state === "failed"), file: c?.file, share: c?.share, percent: c?.percent,
+      active: !!mine || !!c?.active, direction: mine ? (mine.direction === "up" ? "down" : "up") : c?.direction };
+  });
+  const ftp = s.devices.filter((d) => !d.fast).map((d) => ({ ...d, key: d.ip, online: true }));
+  return [...peers.filter((p) => p.online), ...ftp, ...peers.filter((p) => !p.online)];
+}
+function doing(d, short) {
+  if (d.mine) return short ? `${percent(d.mine)} %` : `${d.mine.direction === "up" ? "Posielam" : "Sťahujem"} ${percent(d.mine)} %, ${base(d.mine.name)}`;
+  if (d.active) { const verb = d.direction === "up" ? "Nahráva" : "Sťahuje", pct = d.percent != null && d.percent < 100 ? `${d.percent} %` : ""; return short ? pct || verb : `${verb} ${d.file}${pct && ", " + pct}`; }
+  if (d.broken && short) return partly(d.broken) ? "Neúplné" : "Prerušené"; if (d.broken) return broke(d.broken);
+  if (!d.online) return "Offline";
+  return d.file && !short ? `Naposledy ${d.file}` : d.fast ? "Online" : short ? "Cez FTP" : "Pripojené cez FTP";
+}
+function deviceHtml(d, i, tight) {
+  const bad = d.broken && !d.active ? "bad" : "";
+  return `<div class="part ${d.online ? "" : "dim"}" data-dev="${i}">${d.fast
+    ? `<button class="head" data-key="d${esc(d.key)}" data-peer="${esc(d.key)}"><b>${esc(d.name)}</b><span class="sub ${bad}">${esc(doing(d, tight))}</span></button>`
+    : renaming === d.ip
+    ? `<div class="head"><input data-rename="${esc(d.ip)}" value="${esc(d.name)}" maxlength="40" spellcheck="false" aria-label="Názov zariadenia"><span class="sub">${esc(d.ip)}</span></div>`
+    : `<button class="head" data-key="d${esc(d.key)}" data-renamedev="${esc(d.ip)}" title="${esc(d.ip)}, kliknutím premenuješ"><b>${esc(d.name)}</b><span class="sub">${esc(doing(d, tight))}</span></button>`}</div>`;
+}
+function devicesHtml(s, live, tight) {
+  let out = rows.map((d, i) => deviceHtml(d, i, tight)).join("");
+  if (!live) return out;
+  const found = s.nearby;
+  if (!rows.length && !found.length) out += s.fast.running
+    ? `<div class="note"><b>Zatiaľ nikto</b>${s.discover ? "Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu." : "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne."}${s.url ? `<div style="margin-top:10px">${s.ftp_plain ? "Bez appky napíš do Prieskumníka:" : "Bez appky sa pripoj cez FileZillu alebo WinSCP:"}</div><span class="copy" style="margin-top:0">${esc(s.url)}</span>` : ""}</div>`
+    : `<div class="note"><b>Zatiaľ nikto</b>${s.ftp_plain ? "Na druhom počítači otvor Prieskumníka a do riadka s adresou napíš:" : "Na druhom počítači sa pripoj cez FileZillu alebo WinSCP:"}<span class="copy">${esc(s.url)}</span></div>`;
+  if (found.length) out += `<div class="found"><span>Nájdené v sieti</span>${found.map((d) => `<button data-key="f${esc(d.id)}" data-pair="${esc(d.id)}" aria-label="Prepojiť so zariadením ${esc(d.name)}"><b>${esc(d.name)}</b><i>Prepojiť</i></button>`).join("")}</div>`;
+  if (s.fast.running) out += `<div class="aside"><button data-key="manual" data-manual>Zadať adresu ručne</button></div>`;
+  else if (s.fast.error) out += `<div class="aside">${esc(s.fast.error)}</div>`;
+  return out;
+}
+
+function sayHtml(s) {
+  const net = s.current?.name;
+  if (s.status === "on") return `<b>${esc(s.network)}</b><span>Kliknutím na konektor rozpojíš</span>`;
+  if (s.status === "off") return `<b>Rozpojené</b><span>Kliknutím na konektor zapneš zdieľanie</span>`;
+  if (s.status === "offline") return `<b>Bez siete</b><span>Zdieľanie sa spustí, keď sa pripojíš do svojej siete</span>`;
+  if (s.status === "paused" && s.current?.new) return askTrust
+    ? `<b>Je táto sieť tvoja?</b><span>Kto je v sieti ${esc(net)}, môže sa skúsiť prihlásiť k tvojim priečinkom. V cudzej sieti nezdieľaj.</span><div class="row"><button class="btn go" data-allow="1">Áno, je moja</button><button class="btn" data-trustno>Späť</button></div>`
+    : `<b>Nová sieť</b><span>Chceš zdieľať aj v sieti ${esc(net)}?</span><div class="row"><button class="btn" data-trustask>Zdieľať tu</button><button class="btn" data-allow="0">Tu nikdy</button></div>`;
+  if (s.status === "paused") return `<b>Tu nezdieľam</b><span>Sieť ${esc(net)} máš označenú ako cudziu</span><div class="row"><button class="btn" data-panel="net">Zmeniť</button></div>`;
+  if (s.status === "error") return `<b>Nedá sa spustiť</b><span>${esc(s.message)}</span>`;
+  return `<b>Spájam</b><span>Chvíľu počkaj</span>`;
+}
+
+function netHtml(n, i, s) {
+  const open = n.name === openNet, own = Object.keys(n.folders).length;
+  const what = !n.allow ? "Nikdy tu nezdieľam" : own ? `Zdieľam, vlastné nastavenie: ${own} z ${s.shares.length}` : "Zdieľam ako všade";
+  return `<div class="net"><button class="head" data-key="n${i}" data-opennet="${i}" aria-expanded="${open}"><b>${esc(n.name)}${n.connected ? " (pripojená)" : ""}</b><span class="sub">${what}</span></button>${!open ? "" : `<div class="body">
+    <div role="radiogroup" aria-label="Zdieľanie v sieti"><button class="opt" role="radio" style="--c:var(--read)" data-key="na${i}" data-netallow="${i}" aria-checked="${n.allow}"><i></i>Moja sieť, zdieľať</button><button class="opt" role="radio" style="--c:var(--read)" data-key="nb${i}" data-netdeny="${i}" aria-checked="${!n.allow}"><i></i>Cudzia sieť, nikdy nezdieľať</button></div>
+    ${n.allow && s.shares.length ? `<div class="rules">${s.shares.map((sh, k) => `<label class="rule"><span>${esc(sh.name)}</span><select data-key="s${i}-${k}" data-netrule="${i}" data-k="${k}">${[["", "Ako všade"], ["read", MODES.read[0]], ["upload", MODES.upload[0]], ["full", MODES.full[0]], ["off", "Nezdieľať"]].map(([v, l]) => `<option value="${v}" ${(n.folders[sh.path] || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
+    <div class="acts"><button class="rm" data-forget="${i}">Zabudnúť sieť</button></div></div>`}</div>`;
+}
+
+function applyTheme(id) {
+  if (applyTheme.id === id) return; applyTheme.id = id;
+  const t = THEMES[id] || THEMES.royal, st = document.documentElement.style;
+  for (const k of ["read", "write", "bg", "part", "plate"]) st.setProperty("--" + k, t[k]);
+  const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(t.read.slice(i, i + 2), 16) / 255; return v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  st.setProperty("--on-read", 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? "#17181a" : "#fff");
+}
+
+function render(s) {
+  state = s;
+  applyTheme(s.theme);
+  const live = s.status === "on", tight = s.shares.length > CARDS_MAX;
+  document.body.classList.toggle("live", live);
+  document.body.classList.toggle("armed", s.enabled);
+  $("gate").setAttribute("aria-checked", s.enabled);
+  if (live && !wasLive && known) { const st = $("stage"); st.classList.add("snap"); clearTimeout(st._h); st._h = setTimeout(() => st.classList.remove("snap"), 1100); }
+  wasLive = live;
+  if (s.status !== "paused") askTrust = false;
+  put($("say"), sayHtml(s));
+
+  $("shares").classList.toggle("tight", tight);
+  put($("shares"), s.shares.length ? s.shares.map((sh, i) => shareHtml(sh, i, tight)).join("")
+    : `<div class="note"><b>Čo chceš zdieľať?</b>Pridaj prvý priečinok. Druhý počítač uvidí len to, čo je tu.<div style="margin-top:12px"><button class="btn go" data-add>Pridať priečinok</button></div></div>`);
+  rows = rowsOf(s);
+  const many = rows.length > CARDS_MAX;
+  $("devices").classList.toggle("tight", many);
+  put($("devices"), devicesHtml(s, live, many));
+
+  // Zariadenie, ktoré práve pribudlo, sa zjaví plynulo
+  const keys = new Set(rows.map((d) => d.key));
+  if (known) rows.forEach((d, i) => { if (!known.has(d.key)) $("devices").querySelector(`[data-dev="${i}"]`)?.classList.add("new"); });
+  renderPair(s, rows.find((d) => d.fast && known && !known.has(d.key)));
+  known = keys;
+  renderPeer();
+
+  document.querySelectorAll("[data-ftp]").forEach((el) => { el.hidden = !s.ftp; });
+  $("addrFact").hidden = !s.url || !s.ftp; $("url").textContent = s.url || "";
+  $("user").textContent = s.username;
+  showPass();
+
+  // nastavenia a aktivita
+  $("auto").setAttribute("aria-checked", s.autostart);
+  $("fw").hidden = s.firewall; $("fwSub").textContent = s.firewall ? "Povolený pre zariadenia v tvojej sieti" : "Bez neho sa druhý počítač nepripojí";
+  $("ver").textContent = s.version ? `Verzia ${s.version}` : "Vývojová verzia";
+  for (const [id, v] of [["fName", s.device_name], ["fUser", s.username], ["fPass", s.password], ["fPort", s.port]]) if (document.activeElement !== $(id)) $(id).value = v;
+  put($("nets"), s.networks.map((n, i) => netHtml(n, i, s)).join("") || `<div class="note">Zatiaľ žiadna. Keď sa pripojíš do novej siete, opýtam sa, či v nej chceš zdieľať, a odpoveď si zapamätám.</div>`);
+  $("nameSub").textContent = "Takto ťa vidia ostatné zariadenia" + (s.fast.address ? `. Adresa je ${s.fast.address}` : "");
+  $("snd").setAttribute("aria-checked", s.sounds);
+  $("shareLook").setAttribute("aria-checked", s.share_look);
+  $("ftp").setAttribute("aria-checked", s.ftp);
+  $("disc").setAttribute("aria-checked", s.discover);
+  $("ftpPlain").setAttribute("aria-checked", s.ftp_plain);
+  $("ftpSub").textContent = s.ftp_error || (s.ftp_plain ? "Šifrovane aj nešifrovane, podľa programu na druhej strane" : "Šifrovane, napríklad cez FileZillu alebo WinSCP"); $("ftpSub").classList.toggle("bad", !!s.ftp_error);
+  put($("themeList"), Object.entries(THEMES).map(([id, t]) => `<button role="radio" data-key="th${id}" data-theme="${id}" aria-checked="${s.theme === id}" style="background:${t.bg}">${PLUG(t.read, t.write)}${t.name}</button>`).join(""));
+  put($("bgList"), Object.entries(BGS).map(([id, l]) => `<button role="radio" data-key="bg${id}" data-bg="${id}" aria-checked="${s.background === id}">${l}</button>`).join(""));
+  Backdrop.set(s.background, live);
+  put($("log"), s.activity.map((a) => `<time>${a.t}</time><span class="${a.kind === "blocked" ? "blocked" : ""}">${esc(a.text)}</span>`).join("") || `<span style="grid-column:1/-1">Keď sa niekto pripojí alebo prenesie súbor, uvidíš to tu.</span>`);
+  const now = renderMoves(s) > 0 || !!s.pairing;
+  drawWires();
+  if (now !== brisk) { brisk = now; tick(); }
+}
+
+function showPass() {
+  $("pass").textContent = passShown && state ? state.password : "••••••••";
+  $("slash").style.display = passShown ? "none" : "";
+  const b = $("showPass"), l = passShown ? "Skryť heslo" : "Zobraziť heslo"; b.title = l; b.setAttribute("aria-label", l); b.setAttribute("aria-pressed", passShown);
+}
+function setPass(on) { passShown = on; clearTimeout(passTimer); if (on) passTimer = setTimeout(() => setPass(false), 15000); showPass(); }
+
+/* ---------- prepájanie ---------- */
+const FAILED = {
+  rejected: ["Kód sa nepotvrdil", "Na jednom zo zariadení niekto vybral Nie. Nič sa neprepojilo."],
+  timeout: ["Čas vypršal", "Na potvrdenie kódu je minúta. Skús to znova."],
+  busy: ["Zariadenie je zaneprázdnené", "Práve sa prepája s iným zariadením alebo čaká po odmietnutí. Skús to o pol minúty."],
+};
+function pairHtml(p) {
+  const who = esc(p.name), code = `<div class="code ${p.state === "waiting" ? "wait" : ""}">${esc(p.code)}</div>`;
+  if (p.state === "compare") return `<h2 id="pairTitle">${p.incoming ? `${who} sa chce prepojiť` : `Prepojiť so zariadením ${who}`}</h2>${code}<p>Vidíš na oboch zariadeniach rovnaký kód?</p><p class="soft">Prepojené zariadenie uvidí priečinky, ktoré zdieľaš.</p><div class="row"><button class="btn" data-pairok>Áno, je rovnaký</button><button class="btn" data-pairno>Nie</button></div>`;
+  if (p.state === "waiting") return `<h2 id="pairTitle">Čakám na druhé zariadenie</h2>${code}<p class="soft">Potvrď rovnaký kód aj na zariadení ${who}.</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
+  if (p.state === "failed") { const [title, text] = Object.hasOwn(FAILED, p.error) ? FAILED[p.error] : ["Nepodarilo sa pripojiť", "Skontroluj, či je na druhom zariadení zapnuté zdieľanie a či ste v rovnakej sieti."];
+    return `<h2 id="pairTitle">${title}</h2><p class="soft">${text}</p><div class="row">${!p.incoming && lastPair ? `<button class="btn" data-pairagain>Skúsiť znova</button>` : ""}<button class="btn" data-pairclose>Zavrieť</button></div>`; }
+  return `<h2 id="pairTitle">Pripájam sa</h2><p class="soft">${who}</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
+}
+const manualHtml = (s) => `<h2 id="pairTitle">Zadať adresu ručne</h2><p class="soft">Pre siete, v ktorých sa zariadenia nevidia. Adresu nájdeš na druhom zariadení v nastaveniach appky.</p>
+  <input id="manAddr" placeholder="192.168.0.12" inputmode="decimal" maxlength="21" spellcheck="false" autocomplete="off" aria-label="Adresa druhého zariadenia" aria-describedby="manErr"><p class="err" id="manErr" role="alert"></p>
+  <div class="row"><button class="btn go" data-manualgo>Pripojiť</button><button class="btn" data-manualclose>Zrušiť</button></div>`;
+function renderPair(s, added) {
+  const dlg = $("pair"), p = s.pairing;
+  if (p) { manual = false; if (dlg.contains(document.activeElement) && document.activeElement.tagName === "INPUT") document.activeElement.blur(); }
+  if (wasPairing && !p && added) toast(`${added.name} je prepojené`);
+  wasPairing = !!p;
+  if (!p && !manual) { if (dlg.open) dlg.close(); dlg._html = null; return; }
+  const before = dlg._html;
+  put(dlg, p ? pairHtml(p) : manualHtml(s));
+  if (dlg.open && dlg._html === before) return;
+  if (!dlg.open) dlg.showModal();
+  codeAt = performance.now();
+  // Nič nesmie byť predvolené: Enter ani medzerník nepotvrdí kód, ktorý si nikto neprečítal.
+  (p ? dlg : $("manAddr")).focus();
+}
+async function pairWith(target) {
+  lastPair = target;
+  const r = await (target.id ? api.pair_device(target.id) : api.pair_address(target.address));
+  if (r.error) { if (manual) { $("manErr").textContent = why(r.error); $("manAddr").focus(); } else toast(why(r.error)); }
+  pull();
+}
+const answer = (ok) => api.pair_answer(ok, document.querySelector("dialog[open] .code")?.textContent ?? null).then(pull);
+
+/* ---------- prepojené zariadenie ---------- */
+const TICK = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 6.500l2.500 2.500 4.500-5.500"/></svg>`;
+const PAGE = 500;
+const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+
+function openPeer(fp) {
+  peer = { fp, path: "", items: null, error: null, picked: new Set(), modes: new Map(), shown: PAGE, seq: 0, online: false, sent: null, leaving: false };
+  $("panel-dev").scrollTop = 0;
+  renderPeer(); panel("dev");
+}
+async function browse(path, keep) {
+  const p = peer, n = ++p.seq;
+  p.path = path; p.error = null;
+  if (!keep) { p.items = null; p.picked.clear(); p.shown = PAGE; }
+  renderPeer();
+  const r = await api.browse(p.fp, path).catch(() => ({ error: "io" }));
+  if (peer !== p || p.seq !== n) return;
+  if (r.error) p.error = r.error;
+  else {
+    p.items = r.items.sort((a, b) => !!b.dir - !!a.dir || a.name.localeCompare(b.name, "sk", { numeric: true }));
+    if (!path) p.modes = new Map(r.items.map((x) => [x.name, x.mode]));
+  }
+  renderPeer();
+}
+function transferHtml(t) {
+  const up = t.direction === "up", run = t.state === "running", n = t.errors.length, left = t.rate > 0 ? (t.bytes - t.bytes_done) / t.rate : 0;
+  const title = run ? base(t.name) || "Pripravujem" : t.state === "done" ? (up ? "Poslané" : "Stiahnuté") : t.state === "failed" ? broke(t) : "Zastavené";
+  const facts = run ? [t.files > 1 ? `${num(Math.min(t.files_done + 1, t.files))} z ${num(t.files)}` : "", t.rate > 0 ? `${size(t.rate)}/s` : "", left ? `ešte ${eta(left)}` : ""]
+    : t.state === "done" ? [files(t.files_done), size(t.bytes_done), t.skipped ? `preskočené: ${num(t.skipped)}` : ""] : [t.bytes ? `${size(t.bytes_done)} z ${size(t.bytes)}` : "", partly(t) ? "" : "môžeš pokračovať, kde sa skončilo"];
+  const errs = t.errors.slice(0, 3).map(([p, c]) => `<span class="sub bad">${p ? `${esc(base(p))}: ` : ""}${esc(why(c))}</span>`).join("") + (n > 3 ? `<span class="sub bad">a ďalšie: ${num(n - 3)}</span>` : "");
+  const id = esc(t.id), b = (act, label, cls = "") => `<button class="${cls}" data-key="${act}${id}" data-transfer="${act}" data-id="${id}">${label}</button>`;
+  return `<div class="tr" style="--c:var(--${up ? "write" : "read"})"><div class="top"><b>${esc(title)}</b>${t.state === "done" ? "" : `<span>${percent(t)} %</span>`}</div>
+    ${t.state === "done" ? "" : `<div class="bar" role="progressbar" aria-label="${up ? "Posielanie" : "Sťahovanie"}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent(t)}"><i style="width:${percent(t)}%"></i></div>`}
+    <span class="sub">${facts.filter(Boolean).join(", ")}</span>${errs}
+    <div class="acts">${run ? b("cancel", "Zastaviť") : (t.state === "done" ? "" : b("retry", partly(t) ? "Skúsiť znova" : "Pokračovať")) + (t.state === "done" && !up ? b("open", "Otvoriť") : "") + b("clear", "Skryť")}</div></div>`;
+}
+function fileHtml(it, i, p) {
+  const on = p.picked.has(it.name), mode = !p.path ? (it.mode === "read" ? "Iba sťahovať" : "Aj posielať") : "";
+  return `<div class="file"><button class="tick" role="checkbox" data-key="c${i}" data-pick="${i}" aria-checked="${on}" aria-label="Vybrať ${esc(it.name)}">${TICK}</button><button class="name ${it.dir ? "dir" : ""}" data-key="i${i}" ${it.dir ? `data-enter="${i}"` : `data-pick="${i}" tabindex="-1"`}><b>${esc(it.name)}</b><span>${it.dir ? mode : size(it.size || 0)}</span></button></div>`;
+}
+function renderPeer() {
+  const p = peer; if (!p || !state) return;
+  const info = state.paired.find((d) => d.fp === p.fp);
+  if (!info) { peer = null; if ($("panel-dev").classList.contains("show")) panel(null); return; }
+  const online = !!rows.find((d) => d.key === p.fp)?.online, list = state.transfers.filter((t) => t.fp === p.fp);
+  if (online !== p.online) { p.online = online; if (online) return void browse(p.path, true); p.seq++; }
+  const sent = list.filter((t) => t.direction === "up" && t.state === "done").map((t) => t.id).join();
+  if (p.sent !== null && sent && sent !== p.sent && online) { p.sent = sent; return void browse(p.path, true); }
+  p.sent = sent;
+  $("devName").textContent = info.name; $("devSub").textContent = [online ? "Online" : "Offline", KINDS[info.kind]].filter(Boolean).join(", ");
+  put($("devTr"), list.map(transferHtml).join(""));
+
+  const way = p.path ? `<div class="way"><button class="ib" data-key="back" data-back aria-label="O priečinok vyššie" title="O priečinok vyššie"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>${esc(p.path.split("/").join(" / "))}</span></div>` : "";
+  put($("devList"), !online ? `<div class="note">Keď bude v tvojej sieti a so zapnutým zdieľaním, uvidíš tu jeho priečinky.</div>`
+    : p.error ? `${way}<div class="note">${esc(why(p.error))}<div style="margin-top:12px"><button class="btn" data-key="again" data-again>Skúsiť znova</button></div></div>`
+    : !p.items ? `${way}<div class="note">Načítavam</div>`
+    : !p.items.length ? `${way}<div class="note">${p.path ? "Priečinok je prázdny." : "Zatiaľ nezdieľa žiadny priečinok."}</div>`
+    : `${way}<div class="files">${p.items.slice(0, p.shown).map((it, i) => fileHtml(it, i, p)).join("")}</div>${p.items.length > p.shown ? `<div class="acts"><button data-key="more" data-morefiles>Zobraziť ďalšie (${num(p.items.length - p.shown)})</button></div>` : ""}`);
+
+  const n = p.picked.size, ready = online && p.items && !p.error, mode = p.modes.get(p.path.split("/")[0]), write = p.path && (mode === "upload" || mode === "full");
+  const tools = !ready ? "" : (n || (p.path && p.items.length) ? `<button class="btn go" data-key="get" data-get>${n ? `Stiahnuť vybrané (${num(n)})` : "Stiahnuť všetko"}</button>` : "")
+    + (write ? `<button class="btn" data-key="sf" data-send="0">Poslať súbory</button><button class="btn" data-key="sd" data-send="1">Poslať priečinok</button>` : "");
+  put($("devTools"), tools);
+  put($("devLeave"), p.leaving ? `Zariadenia sa prestanú vidieť a na nové prepojenie bude treba kód.<div class="acts"><button data-key="stay" data-stay>Späť</button><button class="rm" data-key="unpair" data-unpair>Zrušiť prepojenie</button></div>`
+    : `<div class="acts"><button class="rm" data-key="leave" data-leave>Zrušiť prepojenie</button></div>`);
+}
+// Výber súborov otvára okno Windows; kým je otvorené, druhé sa neotvorí.
+async function pickAnd(start) {
+  if (picking) return;
+  picking = true;
+  try { const r = await start(); if (r?.error) toast(why(r.error)); else if (r?.id) { peer?.picked.clear(); $("panel-dev").scrollTop = 0; } return r; }
+  finally { picking = false; pull(); }
+}
+
+/* ---------- prenosy v rohu ---------- */
+const LOCK = (on) => `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.500"/><path d="${on ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 7.700-1.500"}"/></svg>`;
+const VIA = { fast: "Rýchly režim, šifrovaný", ftps: "FTP, šifrovaný", ftp: "FTP, nešifrovaný" };
+let movesOpen = false, ended = new Map(), ran = new Set();
+function movesOf(s) {
+  const now = performance.now(), nameOf = (fp) => s.paired.find((d) => d.fp === fp)?.name;
+  for (const t of s.transfers) if (ran.has(t.id) && (t.state === "done" || t.state === "failed")) ended.set(t.id, now + 6000);     // výsledok chvíľu ostane vidieť
+  ran = new Set(s.transfers.filter((t) => t.state === "running").map((t) => t.id));
+  for (const [id, until] of ended) if (until < now || ran.has(id) || !s.transfers.some((t) => t.id === id)) ended.delete(id);
+  const own = s.transfers.filter((t) => ran.has(t.id) || ended.has(t.id)).map((t) => {
+    const up = t.direction === "up", run = t.state === "running", left = run && t.rate > 0 ? (t.bytes - t.bytes_done) / t.rate : 0;
+    return { key: t.id, id: t.id, fp: t.fp, run, bad: t.state === "failed", via: "fast", color: up ? "write" : "read", pct: percent(t), rate: run ? t.rate : 0, left,
+      title: run ? base(t.name) || "Pripravujem" : t.state === "failed" ? broke(t) : up ? "Poslané" : "Stiahnuté", who: `${nameOf(t.fp) || "Zariadenie"}${run ? (up ? ", posielam" : ", sťahujem") : ""}` };
+  });
+  const others = s.devices.filter((d) => d.active && d.file).map((d) => ({ key: d.fp || d.ip, run: true, via: VIA[d.via] ? d.via : "ftp", color: d.direction === "up" ? "write" : "read",
+    pct: d.percent, rate: d.rate || 0, left: 0, title: d.file, who: `${d.name} ${d.direction === "up" ? "nahráva" : "sťahuje"}` }));
+  return [...own, ...others];
+}
+function moveHtml(m) {
+  const pct = m.pct == null ? "" : `${m.pct} %`, facts = [m.who, m.left ? `ešte ${eta(m.left)}` : ""].filter(Boolean).join(", ");
+  return `<div class="tr" style="--c:var(--${m.color})"><div class="top"><b>${esc(m.title)}</b><span>${m.run ? pct : ""}</span></div>
+    ${m.run && pct ? `<div class="bar" role="progressbar" aria-label="${esc(m.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i style="width:${m.pct}%"></i></div>` : ""}
+    <span class="sub">${esc(facts)}</span><div class="foot"><span class="via">${LOCK(m.via !== "ftp")}<span>${VIA[m.via]}${m.rate > 0 ? `, ${size(m.rate)}/s` : ""}</span></span>${
+    m.id && m.run ? `<button data-key="mc${esc(m.id)}" data-transfer="cancel" data-id="${esc(m.id)}">Zastaviť</button>` : m.id ? `<button data-key="mp${esc(m.id)}" data-peer="${esc(m.fp)}">Zobraziť</button>` : ""}</div></div>`;
+}
+function renderMoves(s) {
+  const list = movesOf(s), box = $("moves"), run = list.filter((m) => m.run), n = list.length;
+  box.hidden = !n; $("stage").classList.toggle("moving", !!n);
+  if (!n) { movesOpen = false; put(box, ""); return run.length; }
+  const known = run.filter((m) => m.pct != null), pct = known.length ? Math.floor(known.reduce((a, m) => a + m.pct, 0) / known.length) : run.length ? null : 100;
+  const rate = run.reduce((a, m) => a + m.rate, 0), fast = list.filter((m) => m.via === "fast").length, one = n === 1 ? list[0] : null;
+  const title = one && !movesOpen ? one.title : !run.length ? (one ? "Prenos skončil" : "Prenosy skončili") : `${run.length} ${run.length === 1 ? "prenos" : run.length < 5 ? "prenosy" : "prenosov"}`;
+  const safe = list.every((m) => m.via !== "ftp"), via = one || !fast || fast === n ? VIA[fast ? "fast" : safe ? "ftps" : "ftp"] : `Rýchly režim ${fast}, FTP ${n - fast}`;
+  const c = (run[0] || list[0]).color, ring = `<svg class="ring" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" style="--c:var(--${c})"><circle cx="13" cy="13" r="10.500"/>${pct ? `<circle class="on" cx="13" cy="13" r="10.500" pathLength="100" stroke-dasharray="${pct} 100"/>` : ""}</svg>`;
+  put(box, `<button class="sum" data-key="moves" data-moves aria-expanded="${movesOpen}">${ring}<span><b><span>${esc(title)}</span><span>${rate > 0 ? `${size(rate)}/s` : pct != null && run.length ? `${pct} %` : ""}</span></b><span class="via">${LOCK(safe)}<span>${via}</span></span></span></button>${movesOpen ? `<div class="all">${list.map(moveHtml).join("")}</div>` : ""}`);
+  return run.length;
+}
+
+/* ---------- káble ---------- */
+function drawWires() {
+  if (!state) return;
+  const live = state.status === "on", box = $("stage").getBoundingClientRect(), g = $("gate").getBoundingClientRect();
+  const L = $("shares"), R = $("devices"), lb = L.getBoundingClientRect(), rb = R.getBoundingClientRect();
+  const x = (v) => v - box.left, y = (v) => v - box.top;
+  const gy = y(g.top + g.height / 2), gl = x(g.left), gr = x(g.right), out = [];
+  const add = (d, cls) => out.push([d, cls]);
+  const curve = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
+  const kind = (sh) => (sh.mode === "read" ? "read" : "write");
+  const spread = (i, n) => (n < 2 ? 0 : (i / (n - 1) - 0.5) * Math.min(64, (n - 1) * 20));   // kam na hrane konektora
+  const flowing = new Map(state.devices.filter((d) => d.active && d.share).map((d) => [d.share, d.direction]));
+  const seen = (r, b) => r.top + 18 > b.top + 8 && r.top + 18 < b.bottom - 8;
+  // Kábel vychádza z hlavičky, aby sa pri rozbalení priečinka nepohol na stred karty.
+  const anchor = (el) => { const h = el.querySelector(".head").getBoundingClientRect(); return y(h.top + h.height / 2); };
+
+  const parts = [...L.querySelectorAll("[data-share]")].map((el) => ({ el, sh: state.shares[+el.dataset.share], r: el.getBoundingClientRect() })).filter((p) => p.sh);
+  const usable = (p) => p.sh.enabled && p.sh.exists;
+  if (L.classList.contains("tight")) {
+    const kinds = ["read", "write"].filter((k) => parts.some((p) => usable(p) && kind(p.sh) === k));
+    kinds.forEach((k, n) => {
+      const mine = parts.filter((p) => usable(p) && kind(p.sh) === k), vis = mine.filter((p) => seen(p.r, lb));
+      const bx = x(lb.right) + 14 + n * 16, c = live ? k : "", ys = vis.map((p) => anchor(p.el));
+      const top = Math.min(gy, ...ys), bot = Math.max(gy, ...ys);
+      vis.forEach((p, i) => add(`M${x(p.r.right)} ${ys[i]}H${bx}`, c + " thin"));
+      if (vis.length) add(`M${bx} ${top}V${bot}`, c);
+      const ty = gy + spread(n, kinds.length);
+      const cable = curve(bx, gy + spread(n, kinds.length), gl, ty);
+      add(cable, c + " thick");
+      const f = mine.find((p) => flowing.has(p.sh.path));
+      if (live && f) add(cable, "flow " + flowing.get(f.sh.path));
+    });
+  } else {
+    const on = parts.filter(usable);
+    parts.forEach((p) => {
+      if (!seen(p.r, lb)) return;
+      const y1 = anchor(p.el), x1 = x(p.r.right);
+      if (!usable(p)) return add(curve(x1 + 8, y1, x1 + 60, y1 + (y1 > gy ? -26 : y1 < gy ? 26 : 0)), "idle");
+      const d = curve(x1, y1, gl, gy + spread(on.indexOf(p), on.length));
+      add(d, live ? kind(p.sh) : "");
+      if (live && flowing.has(p.sh.path)) add(d, "flow " + flowing.get(p.sh.path));
+    });
+  }
+
+  const devs = [...R.querySelectorAll("[data-dev]")].map((el) => ({ el, dev: rows[+el.dataset.dev], r: el.getBoundingClientRect() })).filter((p) => p.dev);
+  const joined = devs.filter((p) => live && p.dev.online);
+  const color = (d) => { const sh = state.shares.find((s) => s.path === d.share); return d.mine ? (d.mine.direction === "up" ? "write" : "read") : sh ? kind(sh) : "read"; };
+  if (R.classList.contains("tight")) {
+    const kinds = ["read", "write"].filter((k) => joined.some((p) => color(p.dev) === k));
+    kinds.forEach((k, n) => {
+      const mine = joined.filter((p) => color(p.dev) === k), vis = mine.filter((p) => seen(p.r, rb)), ys = vis.map((p) => anchor(p.el));
+      const bx = x(rb.left) - 6 - n * 16, ty = gy + spread(n, kinds.length);
+      vis.forEach((p, i) => { const d = `M${bx} ${ys[i]}H${x(p.r.left)}`; add(d, k + " thin out"); if (p.dev.active) add(d, "flow " + p.dev.direction); });
+      if (vis.length) add(`M${bx} ${Math.min(ty, ...ys)}V${Math.max(ty, ...ys)}`, k + " out");
+      const cable = `M${gr} ${ty}H${bx}`, f = mine.find((p) => p.dev.active);
+      add(cable, k + " thick out");
+      if (f) add(cable, "flow " + f.dev.direction);
+    });
+  } else devs.forEach((p) => {
+    if (!seen(p.r, rb)) return;
+    const y2 = anchor(p.el), x2 = x(p.r.left);
+    if (!joined.includes(p)) return add(curve(x2 - 8, y2, x2 - 60, y2 + (y2 > gy ? -26 : y2 < gy ? 26 : 0)), "idle");
+    const d = curve(gr, gy + spread(joined.indexOf(p), joined.length), x2, y2);
+    add(d, color(p.dev) + " out");
+    if (p.dev.active) add(d, "flow " + p.dev.direction);
+  });
+  if (live && !devs.length) add(`M${gr + 14} ${gy}H${x(rb.left) - 14}`, "idle");
+
+  const w = $("wires"), sig = JSON.stringify(out);
+  if (w._sig !== sig) {
+    w._sig = sig;
+    w.replaceChildren(...out.map(([d, cls]) => { const p = document.createElementNS(SVG, "path"); p.setAttribute("d", d); p.setAttribute("class", cls);
+      if (!/flow|idle/.test(cls)) { p.setAttribute("pathLength", 1); p.classList.add("solid"); } return p; }));
+  }
+  for (const c of [L, R]) c.classList.toggle("more", c.scrollHeight > c.clientHeight + 2);
+}
+addEventListener("resize", drawWires);
+$("shares").addEventListener("scroll", drawWires); $("devices").addEventListener("scroll", drawWires);
+
+/* ---------- pozadie ---------- */
+const Backdrop = (() => {
+  const cv = $("bg"), cx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)");
+  let kind = "none", live = false, glow = 0, last = 0, t = 0, raf = 0;
+  const col = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const draw = {
+    dots(w, h, x, y) {                 // mriežka bodov, cez ktorú sa od konektora šíri vlna
+      const a = col("--read"), b = col("--write");
+      for (let i = 13; i < w; i += 26) for (let j = 13; j < h; j += 26) {
+        const d = Math.hypot(i - x, j - y), v = Math.max(0, Math.sin(d / 46 - t * 1.1)) ** 3 * Math.max(0, 1 - d / 760);
+        cx.globalAlpha = 0.09 + v * (0.1 + 0.45 * glow); cx.fillStyle = v > 0.03 && glow > 0.05 ? (i < x ? a : b) : "#fff";
+        const r = 1.1 + v * 0.9; cx.fillRect(i - r, j - r, 2 * r, 2 * r);
+      }
+    },
+    waves(w, h, x, y) {                // kruhy z konektora ako rádiový signál
+      cx.lineWidth = 1.5;
+      for (let k = 0; k < 9; k++) {
+        const r = ((k + (t * 0.22) % 1) * 92) + 62, f = Math.max(0, 1 - r / 860);
+        cx.globalAlpha = f * f * (0.09 + 0.26 * glow);
+        for (const [c, s] of [["--read", Math.PI / 2], ["--write", -Math.PI / 2]]) { cx.strokeStyle = glow > 0.05 ? col(c) : "#fff"; cx.beginPath(); cx.arc(x, y, r, s, s + Math.PI); cx.stroke(); }
+      }
+    },
+    veil(w, h) {                       // pomaly plynúce svetlo vo farbách témy
+      [["--read", 0.25, 0.3, 0.17, 0], ["--write", 0.75, 0.6, 0.13, 2], ["--read", 0.6, 0.1, 0.11, 4]].forEach(([c, px, py, sp, ph]) => {
+        const x = w * (px + 0.16 * Math.sin(t * sp + ph)), y = h * (py + 0.2 * Math.cos(t * sp * 1.3 + ph)), r = Math.max(w, h) * 0.5;
+        const g = cx.createRadialGradient(x, y, 0, x, y, r), k = col(c); g.addColorStop(0, k); g.addColorStop(1, k + "00");
+        cx.globalAlpha = 0.07 + 0.15 * glow; cx.fillStyle = g; cx.fillRect(0, 0, w, h);
+      });
+    },
+  };
+  function frame(now) {
+    raf = 0;
+    if (now - last >= 40) {            // 25 snímok za sekundu stačí a šetrí batériu
+      const dt = Math.min(0.1, (now - last) / 1000); last = now; t += dt; glow += ((live ? 1 : 0) - glow) * (still.matches ? 1 : Math.min(1, dt * 2.5));
+      const q = devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+      if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); }
+      cx.setTransform(q, 0, 0, q, 0, 0); cx.clearRect(0, 0, w, h);
+      if (draw[kind]) { const g = $("gate").getBoundingClientRect(); draw[kind](w, h, g.left + g.width / 2, g.top + g.height / 2); }
+      if (still.matches || !draw[kind]) return;
+    }
+    wake();
+  }
+  const wake = () => { if (!raf && shown && !document.hidden) raf = requestAnimationFrame(frame); };
+  addEventListener("resize", () => { last = 0; wake(); });
+  document.addEventListener("visibilitychange", wake);
+  return { wake, set(k, l) { if (k === kind && l === live && applyTheme.id === this.theme) return; this.theme = applyTheme.id; kind = k; live = l; last = 0; wake(); } };
+})();
+
+/* ---------- akcie ---------- */
+async function call(fn, ...args) {
+  if (busy) return;
+  busy = true;
+  try { const r = await api[fn](...args); if (r && typeof r === "object") render(r); return r; }
+  finally { busy = false; }
+}
+async function addShare() {
+  const before = new Set(state.shares.map((s) => s.path)), r = await call("add_share");
+  const added = r?.shares?.find((s) => !before.has(s.path));
+  if (added) { openPath = added.path; render(r); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
+}
+function panel(name) {
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("show", p.id === "panel-" + name));
+  $("scrim").classList.toggle("show", !!name);
+  const from = panel.from, to = name ? $("panel-" + name).querySelector("[data-close]")
+    : from?.isConnected ? from : [...document.querySelectorAll("[data-key]")].find((n) => n.dataset.key === from?.dataset.key);      // zoznam sa medzitým prekreslil
+  if (name) panel.from = document.activeElement; else peer = null;
+  to?.focus({ preventScroll: true });              // panel je ešte mimo okna, posun by odsunul celú plochu
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) { if (e.target.id === "scrim") panel(null); return; }
+  if (!state) return;
+  const d = b.dataset;
+  if (b.closest("#pair")) {
+    if ("pairok" in d) { if (performance.now() - codeAt > 500) answer(true); }      // klik, ktorý patril niečomu pod dialógom
+    else if ("pairno" in d) answer(false);
+    else if ("pairclose" in d) api.pair_dismiss().then(pull);
+    else if ("pairagain" in d) api.pair_dismiss().then(() => pairWith(lastPair));
+    else if ("manualgo" in d) pairWith({ address: $("manAddr").value });
+    else if ("manualclose" in d) { manual = false; render(state); }
+    return;
+  }
+  if (b.closest("#moves")) {
+    if ("moves" in d) { movesOpen = !movesOpen; render(state); }
+    else if (d.peer) openPeer(d.peer);
+    else if (d.transfer) api.transfer(d.transfer, d.id).then(pull);
+    return;
+  }
+  if (b.closest("#panel-dev") && peer) {
+    const p = peer, it = p.items?.[+(d.pick ?? d.enter)];
+    if (d.pick && it) { if (!p.picked.delete(it.name)) p.picked.add(it.name); renderPeer(); }
+    else if (d.enter && it) browse(join(p.path, it.name)).then(() => $("devList").querySelector("[data-back]")?.focus({ preventScroll: true }));
+    else if ("back" in d) browse(p.path.split("/").slice(0, -1).join("/"));
+    else if ("again" in d) browse(p.path);
+    else if ("morefiles" in d) { p.shown += PAGE; renderPeer(); }
+    else if ("get" in d) pickAnd(() => api.download(p.fp, p.picked.size ? [...p.picked].map((n) => join(p.path, n)) : [p.path]));
+    else if (d.send) pickAnd(() => api.upload(p.fp, p.path, d.send === "1"));
+    else if (d.transfer === "open") api.open_download(d.id);
+    else if (d.transfer) api.transfer(d.transfer, d.id).then((r) => { if (r?.error) toast(why(r.error)); pull(); });
+    else if ("leave" in d || "stay" in d) { p.leaving = "leave" in d; renderPeer(); $("devLeave").querySelector("button").focus(); }
+    else if ("unpair" in d) { const n = $("devName").textContent; call("unpair", p.fp).then(() => toast(`${n} už nie je prepojené`)); }
+    else if ("close" in d) panel(null);
+    return;
+  }
+  if (b.id === "gate") call("set_enabled", !state.enabled);
+  else if ("add" in d) addShare();
+  else if (d.peer) openPeer(d.peer);
+  else if (d.pair) pairWith({ id: d.pair });
+  else if ("manual" in d) { manual = true; render(state); }
+  else if (b.id === "shareLook") call("set_share_look", !state.share_look);
+  else if (b.id === "ftp") call("set_ftp", !state.ftp);
+  else if (b.id === "disc") call("set_discover", !state.discover);
+  else if (b.id === "ftpPlain") call("set_ftp_plain", !state.ftp_plain);
+  else if (d.panel) panel(d.panel);
+  else if ("close" in d) panel(null);
+  else if (b.id === "copyUrl") api.copy(state.url).then(() => toast("Adresa skopírovaná"));
+  else if (b.id === "showPass") setPass(!passShown);
+  else if (b.id === "newPass") call("new_password").then(() => toast("Nové heslo vytvorené"));
+  else if (b.id === "auto") call("set_autostart", !state.autostart);
+  else if (b.id === "fw") api.add_firewall_rule().then(() => toast("Potvrď výzvu Windows"));
+  else if ("trustask" in d) { askTrust = true; render(state); }
+  else if ("trustno" in d) { askTrust = false; render(state); }
+  else if (d.allow) { const n = state.current.name; askTrust = false; call("set_network", n, d.allow === "1").then(() => { if (d.allow === "0") toast(`V sieti ${n} nebudem zdieľať`); }); }
+  else if (d.opennet) { const n = state.networks[+d.opennet].name; openNet = openNet === n ? null : n; render(state); }
+  else if (d.netallow) call("set_network", state.networks[+d.netallow].name, true);
+  else if (d.netdeny) call("set_network", state.networks[+d.netdeny].name, false);
+  else if (d.forget) call("forget_network", state.networks[+d.forget].name);
+  else if (d.theme) call("set_look", "theme", d.theme);
+  else if (d.bg) call("set_look", "background", d.bg);
+  else if (b.id === "snd") call("set_look", "sounds", !state.sounds);
+  else if (d.openshare !== undefined) { const p = state.shares[+d.openshare].path; openPath = openPath === p ? null : p; render(state); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
+  else if (d.mode) call("update_share", +d.i, { mode: d.mode });
+  else if (d.toggle !== undefined) call("update_share", +d.toggle, { enabled: !state.shares[+d.toggle].enabled });
+  else if (d.open !== undefined) api.open_folder(+d.open);
+  else if (d.remove !== undefined) { const n = state.shares[+d.remove].name; openPath = null; call("remove_share", +d.remove).then(() => toast(`${n} už nezdieľaš, súbory ostali v počítači`)); }
+  else if (d.renamedev !== undefined) { renaming = d.renamedev; render(state); const i = document.querySelector("[data-rename]"); i?.focus(); i?.select(); }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.name !== undefined) call("update_share", +t.dataset.name, { name: t.value });
+  else if (t.dataset.netrule) call("set_network_folder", state.networks[+t.dataset.netrule].name, state.shares[+t.dataset.k].path, t.value);
+  else if (t.dataset.rename !== undefined) call("rename_device", t.dataset.rename, t.value);
+  else if (t.id === "fName") call("set_device_name", t.value).then(() => toast("Uložené"));
+  else if (["fUser", "fPass", "fPort"].includes(t.id)) call("set_credentials", $("fUser").value, $("fPass").value, $("fPort").value).then(() => toast("Uložené"));
+});
+document.addEventListener("focusout", (e) => { if (e.target.dataset?.rename !== undefined) { renaming = null; setTimeout(() => render(state)); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.id === "manAddr") return void pairWith({ address: e.target.value });
+  if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur();
+  if ($("pair").open) return;                      // Escape si dialóg vybaví sám
+  if (e.key === "Escape") { if (document.querySelector(".panel.show")) panel(null); else if (movesOpen) { movesOpen = false; render(state); } else if (openPath) { openPath = null; render(state); } }
+});
+$("pair").addEventListener("cancel", (e) => {
+  e.preventDefault();
+  if (!state?.pairing) { manual = false; render(state); }
+  else if (state.pairing.state === "failed") api.pair_dismiss().then(pull);
+  else answer(false);
+});
+// Okno schované k hodinám to samo nezistí, hlási to app.py
+let shown = true;
+window.onShown = (v) => { shown = v; if (v) { pull(); Backdrop.wake(); } else setPass(false); };
+
+const pull = () => { if (!busy && api) return api.get_state().then((s) => { if (!busy) render(s); }); };
+window.onBackendChange = pull;
+
+/* ---------- ukážka v prehliadači s vymyslenými údajmi, iba s adresou index.html#ukazka ---------- */
+let demo = {
+  status: "on", message: "", network: "Domáca sieť", url: "ftpes://192.168.0.20:2121", enabled: true, autostart: true, username: "share", password: "ukazka-hesla", port: 2121, firewall: false,
+  shares: [{ path: "C:\\Hry\\Prenos", name: "Prenos hier", mode: "upload", enabled: true, exists: true }, { path: "D:\\Fotky\\2026", name: "Fotky 2026", mode: "read", enabled: true, exists: true }, { path: "D:\\Stiahnuté", name: "Stiahnuté", mode: "full", enabled: false, exists: true }],
+  version: "1.0.0", device_name: "Notebook", share_look: true, discover: true, ftp: true, ftp_plain: false, ftp_error: null, fast: { running: true, error: null, address: "192.168.0.20:2122" }, pairing: null,
+  paired: [{ fp: "a1", name: "Galaxy S25", kind: "android", online: true, addr: "192.168.0.31" }, { fp: "b2", name: "Pracovný PC", kind: "windows", online: false, addr: null }],
+  nearby: [{ id: "c3", name: "Tablet v obývačke", kind: "android", addr: "192.168.0.44", port: 2122, fp: null }], transfers: [],
+  devices: [{ ip: "192.168.0.31", name: "Herný PC", share: "C:\\Hry\\Prenos", file: "Details.zip", direction: "down", active: true, percent: 64, via: "ftps", rate: 3100000 }, { ip: "192.168.0.42", name: "Telefón", share: "D:\\Fotky\\2026", file: "IMG_2041.jpg", direction: "down", active: false, percent: null }],
+  theme: "royal", background: "dots", sounds: true, here: "Domáca sieť", current: { name: "Domáca sieť", new: false },
+  networks: [{ name: "Domáca sieť", allow: true, connected: true, folders: {} }, { name: "Chata", allow: true, connected: false, folders: { "D:\\Fotky\\2026": "full", "C:\\Hry\\Prenos": "off" } }, { name: "Vlaková Wi-Fi", allow: false, connected: false, folders: {} }],
+  activity: [{ t: "14:52:10", kind: "down", text: "↓ Prenos hier\\Details.zip" }, { t: "14:51:58", kind: "login", text: "192.168.0.31 sa pripojil" }, { t: "14:40:02", kind: "blocked", text: "192.168.0.50 – nesprávne heslo" }],
+};
+const demoFiles = {
+  "": [{ name: "Fotoaparát", dir: true, mode: "read" }, { name: "Prijaté", dir: true, mode: "upload" }],
+  "Fotoaparát": [{ name: "Tatry", dir: true }, { name: "IMG_2041.jpg", size: 4812034 }, { name: "IMG_2042.jpg", size: 5120330 }, { name: "Video z výletu.mp4", size: 1843201234 }],
+  "Prijaté": [{ name: "Dokumenty", dir: true }, { name: "Rozpis služieb.pdf", size: 312044 }],
+  "*": Array.from({ length: 14 }, (_, i) => ({ name: `IMG_${2101 + i}.jpg`, size: 3900000 + i * 91000 })),
+};
+function demoTransfer(fp, direction, name, more) {
+  const t = { id: "t" + (demo.transfers.length + 1), fp, direction, state: "running", name, files: 38, files_done: 11, bytes: 2147483648, bytes_done: 912680550, rate: 43500000, skipped: 0, errors: [], ...more };
+  demo.transfers.push(t); return { id: t.id };
+}
+function mockApi() {
+  const st = async () => structuredClone(demo), ok = async () => true;
+  return { get_state: st, copy: ok, refresh: ok, open_folder: ok, add_firewall_rule: ok, add_share: st, set_credentials: st, new_password: st, set_network: (n, v) => { demo.networks.find((x) => x.name === n).allow = v; return st(); }, forget_network: (n) => { demo.networks = demo.networks.filter((x) => x.name !== n); return st(); },
+    set_network_folder: (n, p, v) => { const f = demo.networks.find((x) => x.name === n).folders; if (v) f[p] = v; else delete f[p]; return st(); }, set_look: (k, v) => { demo[k] = v; return st(); },
+    set_enabled: (v) => { demo.enabled = v; demo.status = v ? "on" : "off"; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
+    set_autostart: (v) => { demo.autostart = v; return st(); }, update_share: (i, c) => { Object.assign(demo.shares[i], c); return st(); }, remove_share: (i) => { demo.shares.splice(i, 1); return st(); },
+    set_device_name: (n) => { demo.device_name = n; return st(); }, set_share_look: (v) => { demo.share_look = v; return st(); }, set_ftp: (v) => { demo.ftp = v; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
+    set_discover: (v) => { demo.discover = v; return st(); },
+    set_ftp_plain: (v) => { demo.ftp_plain = v; demo.url = (v ? "ftp" : "ftpes") + "://192.168.0.20:2121"; return st(); },
+    pair_device: async (id) => { const d = demo.nearby.find((x) => x.id === id); demo.pairing = { name: d.name, kind: d.kind, incoming: false, state: "compare", code: "482 913", error: null }; return {}; },
+    pair_address: async (a) => (/^\d+(\.\d+){3}(:\d+)?$/.test(a) ? (demo.pairing = { name: a, kind: null, incoming: false, state: "connecting", code: null, error: null }, {}) : { error: "badaddress" }),
+    pair_answer: async (ok) => { const p = demo.pairing; if (ok && p.state === "compare") { p.state = "waiting"; setTimeout(() => { demo.pairing = null; demo.nearby = demo.nearby.filter((x) => x.name !== p.name); demo.paired.push({ fp: "z" + p.name, name: p.name, kind: p.kind, online: true }); }, 1500); } else demo.pairing = null; return {}; },
+    pair_dismiss: async () => { demo.pairing = null; return {}; }, unpair: (fp) => { demo.paired = demo.paired.filter((d) => d.fp !== fp); return st(); },
+    browse: async (fp, path) => ({ items: structuredClone(demoFiles[path.split("/").length > 1 ? "*" : path] || []) }), open_download: ok,
+    download: async (fp, paths) => demoTransfer(fp, "down", base(paths[0])), upload: async (fp) => demoTransfer(fp, "up", "Zmluva.pdf"),
+    transfer: async (act, id) => { const t = demo.transfers.find((x) => x.id === id); if (act === "clear") demo.transfers = demo.transfers.filter((x) => x !== t); else t.state = act === "cancel" ? "cancelled" : "running"; return {}; },
+    rename_device: (ip, n) => { demo.devices.find((d) => d.ip === ip).name = n; return st(); } };
+}
+function boot(a) {
+  if (api) return; api = a; pull();
+  tick();
+}
+// Pri prepájaní a prenose sa okno pýta častejšie; zmena tempa platí hneď, nie až po dobehnutí starého časovača.
+let timer = 0, brisk = false;
+function tick() { clearTimeout(timer); timer = setTimeout(() => { if (shown) pull(); tick(); }, brisk ? 400 : 1500); }
+if (window.pywebview?.api?.get_state) boot(window.pywebview.api);
+else {
+  addEventListener("pywebviewready", () => boot(window.pywebview.api));
+  setTimeout(() => { if (!api && location.hash === "#ukazka") boot(mockApi()); }, 1200);
+}
+</script>
+</body>
+</html>

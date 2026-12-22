@@ -1,0 +1,7 @@
+pyftpdlib==2.2.0
+pyOpenSSL==26.5.1
+pywebview==6.2.1
+pystray==0.19.5
+pillow==13.0.0
+pythonnet==3.2.1
+cffi==2.1.1
