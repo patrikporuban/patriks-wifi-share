@@ -11,29 +11,41 @@ on:
         default: oprava
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency: release
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
+  verzia:
+    runs-on: ubuntu-latest
+    outputs:
+      cislo: ${{ steps.v.outputs.cislo }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Číslo verzie
+        id: v
+        shell: pwsh
         env:
           ZMENA: ${{ inputs.zmena }}
         run: |
           $v = ./.github/next-version.ps1 -Tags @(git tag) -Zmena $env:ZMENA
-          "VERSION=$v" >> $env:GITHUB_ENV
+          "cislo=$v" >> $env:GITHUB_OUTPUT
           "Vydávam verziu $v"
+
+  windows:
+    needs: verzia
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.verzia.outputs.cislo }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
         with:
@@ -52,10 +64,76 @@ jobs:
       - name: Zostaviť program
         run: ./build.ps1 -Version $env:VERSION
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/Patriks-WiFi-Share-*-windows.zip
+          if-no-files-found: error
+
+  android:
+    needs: verzia
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.verzia.outputs.cislo }}
+      # Odtlačok podpisového kľúča. Je verejný, stráži, aby sa nevydala appka podpísaná iným kľúčom.
+      ODTLACOK: 05c96cd461dd344ab3f8baef270ae4c263bc853871656bfe3ba27119cb74d930
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Testy
+        run: sh gradlew --no-daemon :engine:test
+
+      - name: Zostaviť a podpísať appku
+        env:
+          WFS_KEY_BASE64: ${{ secrets.WFS_KEY_BASE64 }}
+          WFS_KEY_PASSWORD: ${{ secrets.WFS_KEY_PASSWORD }}
+        run: |
+          export WFS_KEYSTORE="$RUNNER_TEMP/wifishare.jks"
+          trap 'rm -f "$WFS_KEYSTORE"' EXIT
+          printf '%s' "$WFS_KEY_BASE64" | base64 -d > "$WFS_KEYSTORE"
+          sh gradlew --no-daemon :app:assembleRelease "-PappVersion=$VERSION"
+
+      - name: Overiť podpis
+        run: |
+          apk="$RUNNER_TEMP/Patriks-WiFi-Share-$VERSION-android.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$signer" verify --print-certs "$apk" | tee podpis.txt
+          grep -qi "SHA-256 digest: $ODTLACOK" podpis.txt || { echo "::error::Appka nie je podpísaná správnym kľúčom"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: ${{ runner.temp }}/Patriks-WiFi-Share-*-android.apk
+          if-no-files-found: error
+
+  vydanie:
+    needs: [verzia, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: subory
+          merge-multiple: true
+
       - name: Vytvoriť vydanie
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verzia.outputs.cislo }}
         run: |
-          gh release create "v$env:VERSION" "dist/Patriks-WiFi-Share-$env:VERSION-windows.zip" `
-            --target $env:GITHUB_SHA --title "Patrik's WiFi Share $env:VERSION" --generate-notes
-          if ($LASTEXITCODE) { throw 'Vydanie sa nepodarilo vytvoriť' }
+          gh release create "v$VERSION" \
+            "subory/Patriks-WiFi-Share-$VERSION-windows.zip" \
+            "subory/Patriks-WiFi-Share-$VERSION-android.apk" \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Patrik's WiFi Share $VERSION" --generate-notes

@@ -4,7 +4,7 @@ Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cl
 
 ![Hlavné okno s práve prebiehajúcim prenosom](docs/img/hlavne-okno.png)
 
-**[Stiahnuť najnovšiu verziu pre Windows](../../releases/latest)**
+**[Stiahnuť najnovšiu verziu pre Windows a Android](../../releases/latest)**
 
 ## Čo vie
 
@@ -76,12 +76,11 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 
 Funguje rovnako ako vo Windows. Súbory môžeš do počítača poslať aj z inej appky cez **Zdieľať**, prijaté sa ukladajú do priečinka **Stiahnuté / WiFi Share**.
 
-Mobilná appka pre Android 10 a novší je v priečinku [`android`](android). Hotový inštalačný súbor vo vydaniach zatiaľ nie je, treba si ju zostaviť:
+### Inštalácia
 
-```
-cd android
-gradlew assembleDebug
-```
+1. V telefóne s Androidom 10 alebo novším otvor stránku [vydaní](../../releases/latest) a stiahni súbor `Patriks-WiFi-Share-…-android.apk`.
+2. Otvor ho. Ak sa telefón opýta, povoľ prehliadaču inštalovať appky. Appka nie je z Obchodu Play, preto môže telefón ukázať upozornenie.
+3. Novšiu verziu nainštaluj rovnako cez starú, nastavenia aj prepojenia ostanú.
 
 ## Bezpečnosť
 
@@ -111,17 +110,26 @@ python tests/test_ftps.py
 python tests/test_fast.py
 ```
 
+Mobilnú appku zostavíš v priečinku [`android`](android) s JDK 21 a Android SDK:
+
+```
+cd android
+gradlew assembleDebug
+```
+
 Samostatný program zostaví `build.ps1`, výsledok je v priečinku `dist`. Okno sa dá pozrieť aj v prehliadači s vymyslenými údajmi: `wifishare/ui/index.html#ukazka`.
 
 ### Nové vydanie
 
-Na GitHube otvor **Actions**, **Nové vydanie**, **Run workflow** a vyber druh zmeny. Číslo verzie sa zvýši samo podľa posledného vydania, testy prebehnú, program sa zostaví a zip sa pridá do nového vydania.
+Na GitHube otvor **Actions**, **Nové vydanie**, **Run workflow** a vyber druh zmeny. Číslo verzie sa zvýši samo podľa posledného vydania, testy prebehnú a do nového vydania sa pridá zip pre Windows aj APK pre Android.
 
 | Zmena | Príklad |
 |---|---|
 | oprava | 1.0.0 → 1.0.1 |
 | novinka | 1.0.1 → 1.1.0 |
 | velka | 1.1.0 → 2.0.0 |
+
+APK sa podpisuje kľúčom z tajomstiev repozitára `WFS_KEY_BASE64` a `WFS_KEY_PASSWORD`. Ak si repozitár skopíruješ, vytvor si vlastný kľúč s aliasom `wifishare` a v súbore `release.yml` zmeň jeho odtlačok.
 
 ## Licencia
 

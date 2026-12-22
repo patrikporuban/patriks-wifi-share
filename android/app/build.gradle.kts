@@ -8,6 +8,10 @@ val appVersion = (findProperty("appVersion") as String?) ?: "1.0.0"
 val parts = Regex("(\\d{1,4})\\.(\\d{1,2})\\.(\\d{1,2})").matchEntire(appVersion)?.groupValues?.drop(1)?.map { it.toInt() }
     ?: throw GradleException("appVersion musí byť v tvare 1.2.3, druhé a tretie číslo najviac 99")
 
+// Vydania podpisuje vlastný kľúč, cestu a heslo dostane zostavenie cez premenné prostredia.
+// Bez neho sa použije skúšobný kľúč, takú appku však vydaná verzia neaktualizuje.
+val keystore: String? = System.getenv("WFS_KEYSTORE")
+
 android {
     namespace = "app.wifishare"
     compileSdk = 37
@@ -18,12 +22,20 @@ android {
         versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
         versionName = appVersion
     }
+    signingConfigs {
+        if (keystore != null) create("vydanie") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("WFS_KEY_PASSWORD")
+            keyAlias = "wifishare"
+            keyPassword = System.getenv("WFS_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs["debug"]          // na skúšanie; na zverejnenie treba vlastný kľúč
+            signingConfig = signingConfigs[if (keystore != null) "vydanie" else "debug"]
         }
     }
     compileOptions {
