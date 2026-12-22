@@ -52,6 +52,8 @@ def run(w):
         return False
 
     try:
+        t0 = time.time()          # prvý štart WebView2 na čistom počítači trvá aj pol minúty
+        check("okno nastartovalo", w.events.shown.wait(60) and w.events.loaded.wait(60), f"{time.time() - t0:.1f} s")
         check("okno sa vykreslilo", until("document.getElementById('ver').textContent === 'Verzia 9.8.7'"), js("document.getElementById('ver').textContent"))
         check("nazov zariadenia", js("document.getElementById('fName').value") == CTL.cfg.device_name)
         for sw, name in (("disc", "discover"), ("ftpPlain", "ftp_plain"), ("ftp", "ftp")):
@@ -65,7 +67,7 @@ def run(w):
     w.destroy()
 
 
-threading.Timer(80, lambda: (print("ZLE  neskoncilo vcas", flush=True), os._exit(2))).start()
+threading.Timer(170, lambda: (print("ZLE  neskoncilo vcas", flush=True), os._exit(2))).start()
 window = webview.create_window("wfs-test", url=str(UI / "ui" / "index.html"), js_api=Api(), hidden=True)
 webview.start(run, window)
 print("CHYBY:", len(BAD), flush=True)
