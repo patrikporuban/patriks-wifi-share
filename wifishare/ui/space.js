@@ -151,7 +151,7 @@ const Space = (() => {
   /* ---------- scéna ---------- */
   const nodes = new Map(), glows = []; let shocks = [], sparks = [], col = null;
   const cam = { ...HOME, yawTo: 0, pitchTo: HOME.pitch, zoomTo: 1, far: 0, farTo: 15, z: 0, zTo: 0, intro: 1 };
-  let on = false, live = false, armed = false, gate = 0, gateWait = 0, power = 0, lift = 0, raf = 0, last = 0, t = 0, lost = false, fresh = true, busyUntil = 0, hover = null, drag = null, view = null, first = true, outer = 6, tall = false, fitted = {}, args = null, pinch = null;
+  let on = false, live = false, armed = false, gate = 0, gateWait = 0, power = 0, lift = 0, raf = 0, last = 0, t = 0, lost = false, fresh = true, busyUntil = 0, hover = null, drag = null, view = null, first = true, outer = 6, tall = false, wide = 0.85 /* od akého pomeru strán stoja predmety po stranách */, fitted = {}, args = null, pinch = null;
   const TOPS = { folder: 0.96, phone: 1.32, screen: 1.46, box: 0.45 }, home = () => (tall ? 0.78 : HOME.pitch), touch = matchMedia("(hover: none)");
 
   const WIDE = { folder: 0.82, phone: 0.56, screen: 0.94, box: 0.74 };
@@ -186,7 +186,7 @@ const Space = (() => {
   }
   function sync(s, rows, look) {
     if (!gl) return;
-    args = [s, rows, look]; tall = stage.clientWidth < stage.clientHeight * 0.85;
+    args = [s, rows, look]; wide = s.wide || 0.85; tall = stage.clientWidth < stage.clientHeight * wide;
     col = { read: rgb(look.read), write: rgb(look.write), part: rgb(look.part), bg: rgb(look.bg), plate: rgb(look.plate) };
     const was = live; live = s.status === "on"; armed = !!s.enabled; const reach = live || !!s.reach;      // reach: zariadenia sú dostupné aj bez zapnutého zdieľania (mobil)
     const flowing = new Map(s.devices.filter((d) => d.active && d.share).map((d) => [d.share, d.direction])), kind = (sh) => (sh.mode === "read" ? "read" : "write");
@@ -286,7 +286,7 @@ const Space = (() => {
   function draw() {
     const w = stage.clientWidth, h = stage.clientHeight, q = Math.min(2, devicePixelRatio || 1); if (!w || !h) return;
     if (cv.width !== Math.round(w * q) || cv.height !== Math.round(h * q)) { cv.width = Math.round(w * q); cv.height = Math.round(h * q); }
-    const tan = Math.tan(FOV / 2), aspect = w / h; if (tall !== w < h * 0.85 && args) sync(...args);
+    const tan = Math.tan(FOV / 2), aspect = w / h; if (tall !== w < h * wide && args) sync(...args);
     if (tall) { const v = fit(w, h); cam.farTo = v.far * (1 + 0.45 * Math.sin(cam.yaw) ** 2); cam.zTo = v.z; if (fresh) { cam.z = v.z; cam.far = cam.farTo; } } else { cam.zTo = 0; cam.farTo = Math.max((outer + 0.75) / (1 - Math.min(0.42, 350 / w)) / (tan * aspect), 8.4 / (2 * tan)); } fresh = false;
     const sway = still.matches || drag ? 0 : 0.07 * Math.sin(t * 0.21), yaw = cam.yaw + sway - cam.intro * 0.55, pitch = Math.min(1.35, cam.pitch + cam.intro * 0.45), far = cam.far / cam.zoom * (1 + cam.intro * 0.4);
     const at = [0, 0.8, cam.z], eye = [at[0] + far * Math.sin(yaw) * Math.cos(pitch), at[1] + far * Math.sin(pitch), at[2] + far * Math.cos(yaw) * Math.cos(pitch)];
@@ -351,7 +351,7 @@ const Space = (() => {
   function show(v) {
     if (v === on) return on; if (v && !init()) return false;
     on = v; stage.classList.toggle("d3", v);
-    if (v) { fresh = true; tall = stage.clientWidth < stage.clientHeight * 0.85; Object.assign(cam, { ...HOME, pitch: home(), yawTo: 0, pitchTo: home(), zoomTo: 1, far: 0, intro: 1 }); for (const n of [...nodes.values()]) drop(n); first = true; live = false; gate = power = 0; shocks = []; sparks = []; last = performance.now(); stir(3000); }
+    if (v) { fresh = true; tall = stage.clientWidth < stage.clientHeight * wide; Object.assign(cam, { ...HOME, pitch: home(), yawTo: 0, pitchTo: home(), zoomTo: 1, far: 0, intro: 1 }); for (const n of [...nodes.values()]) drop(n); first = true; live = false; gate = power = 0; shocks = []; sparks = []; last = performance.now(); stir(3000); }
     else { const b = byId("gate").style; b.left = b.top = b.width = b.height = ""; hover = drag = pinch = null; }
     return on;
   }

@@ -253,10 +253,11 @@ private fun Views(deep: Boolean) = Row(Modifier.selectableGroup()) {
 /** Plocha v 3D: scéna a pod ňou (na šírku vedľa nej) stav siete. */
 @Composable
 private fun Deep(ui: Ui, seen: Boolean, modifier: Modifier, gateTop: (Float) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, tap: (String, String) -> Unit) {
-    val scene = remember { movableContentOf<Ui, Boolean, Modifier> { u, run, m -> Space3D(u, run, m, tap) } }
+    val latest by rememberUpdatedState(tap)          // scéna prežije prekreslenie, reakcia musí byť vždy aktuálna
+    val scene = remember { movableContentOf<Ui, Boolean, Modifier> { u, run, m -> Space3D(u, run, m) { what, id -> latest(what, id) } } }
     @Composable fun words() {
         Say(ui, Modifier, open)
-        if (ui.devices.isEmpty()) T(nobody(ui), Modifier.padding(top = 6.dp), size = 15, color = th.soft, align = TextAlign.Center)
+        if (ui.devices.isEmpty() && (ui.status == Status.ON || ui.status == Status.OFF)) T(nobody(ui), Modifier.padding(top = 6.dp), size = 15, color = th.soft, align = TextAlign.Center)
         Link("Zadať adresu ručne", onClick = address)
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {

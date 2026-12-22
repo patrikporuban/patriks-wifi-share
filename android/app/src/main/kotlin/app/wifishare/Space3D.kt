@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -49,7 +50,7 @@ private fun scene(ui: Ui, t: Theme): Map<String, Any?> {
     val (mine, others) = ui.devices.partition { it.fp != null }
     val rows = mine.map { mapOf("key" to it.key, "name" to it.name, "online" to it.online, "fast" to true, "active" to it.active, "direction" to if (it.up) "up" else "down", "percent" to it.percent, "share" to it.share, "sub" to it.sub) }
     return mapOf(
-        "status" to if (ui.status == Status.ON) "on" else "off", "enabled" to ui.armed, "reach" to true, "calm" to !motion(),
+        "status" to if (ui.status == Status.ON) "on" else "off", "enabled" to ui.armed, "reach" to true, "wide" to 1.3, "calm" to !motion(),
         "look" to mapOf("read" to hex(t.read), "write" to hex(t.write), "bg" to hex(t.bg), "part" to hex(t.part), "plate" to hex(t.plate), "link" to hex(t.link)),
         "shares" to ui.folders.map { mapOf("path" to it.id, "name" to it.name, "mode" to it.mode.id, "enabled" to it.on, "exists" to true) },
         "devices" to rows, "rows" to rows, "paired" to mine.map { mapOf("fp" to it.key, "kind" to it.kind) },
@@ -68,6 +69,7 @@ private fun page(ctx: Context, loaded: () -> Unit, tap: (String, String) -> Unit
     fun asset(name: String) = ctx.assets.open(name).use { String(it.readBytes(), Charsets.UTF_8) }
     val html = asset("space.html").replace("{{nonce}}", UUID.randomUUID().toString()).replace("{{space}}", asset("space.js"))
     return WebView(ctx).apply {
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)       // inak WebView ráta výšku stránky ako nulovú
         setBackgroundColor(0)
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
