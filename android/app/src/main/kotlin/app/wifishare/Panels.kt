@@ -220,7 +220,7 @@ private fun Results(fp: String, h: Hunt, pictures: Boolean, chosen: Set<String>,
                 val p = if (h.base.isEmpty()) i.name else "${h.base}/${i.name}"
                 val shown = remember(i) { Item(base(i.name), i.dir, i.size, i.mtime) }
                 val dir = p.substringBeforeLast('/', "")
-                Row_(shown, p in chosen, dir.isNotEmpty(), pictures, { Thumb(fp, p, i) }, if (dir.isEmpty()) "Zdieľaný priečinok" else "V " + dir.replace("/", " / "), { flip(p) }) { open(i) }
+                Row_(shown, p in chosen, dir.isNotEmpty(), pictures, { Thumb(fp, p, i) }, if (dir.isEmpty()) "Zdieľaný priečinok" else "V priečinku " + dir.replace("/", " / "), { flip(p) }) { open(i) }
             }
         }
     }
