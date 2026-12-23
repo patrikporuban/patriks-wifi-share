@@ -236,8 +236,10 @@ class SecondInstance(Case):
 
 class SendTo(Case):
     def read(self, link):
+        # WScript.Shell by nestačil: cestu s písmenami mimo jazyka systému neprečíta a vráti prázdny cieľ
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK); $l.TargetPath; $l.Arguments"],
+                            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $f=Get-Item -LiteralPath $env:LNK; "
+                            "$l=(New-Object -ComObject Shell.Application).NameSpace($f.DirectoryName).ParseName($f.Name).GetLink; $l.Path; $l.Arguments"],
                            capture_output=True, encoding="utf-8", env=os.environ | {"LNK": str(link)}, timeout=60)
         return r.stdout.splitlines()
 
@@ -247,12 +249,11 @@ class SendTo(Case):
             self.assertEqual(core.send_to_dir(), TMP / "s")
 
     def test_entry(self):
-        folder = TMP / "Poslať do"
+        folder = TMP / "Poslať do 漢字"
         link = folder / "Patrik's WiFi Share.lnk"
         core.set_send_to(True, folder)
         target, args = self.read(link)
-        own = Path(sys.executable)              # pythonw.exe v niektorých inštaláciách nie je
-        self.assertEqual(Path(target).name.lower(), "pythonw.exe" if own.with_name("pythonw.exe").exists() else own.name.lower())
+        self.assertEqual(Path(target).name.lower(), "pythonw.exe")
         self.assertEqual(args, f'"{SRC / "app.py"}" --send')
         exe = shutil.copy(sys.executable, TMP / "Patriks WiFi Share.exe")
         with mock.patch.object(core, "PACKAGED", True), mock.patch.object(sys, "executable", str(exe)):
