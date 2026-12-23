@@ -2,9 +2,11 @@
 
 Spustenie:  pythonw app.py          → otvorí okno
             pythonw app.py --tray   → štart len do tray (takto ho spúšťa autoštart)
+            pythonw app.py --send cesta ...  → spýta sa, kam súbory poslať (Prieskumník, Poslať do)
 """
 from __future__ import annotations
 
+import base64
 import ctypes
 import json
 import os
@@ -13,6 +15,7 @@ import socket
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 import pystray
@@ -21,9 +24,12 @@ import webview
 import core
 import icon
 import sounds
+import update
 
 HERE = Path(__file__).resolve().parent
-IPC_ADDR = ("127.0.0.1", 47821)       # druhá inštancia len povie prvej „ukáž okno“
+IPC_ADDR = ("127.0.0.1", 47821)       # druhá inštancia povie prvej „ukáž okno“, prípadne „spýtaj sa, kam poslať toto“
+IPC_SEND = b"wfs-send-1\n"            # za tým zoznam ciest ako JSON a koniec spojenia
+IPC_MAX, IPC_TIME = 1 << 20, 3.0      # príkazový riadok má najviac 32767 znakov, takže sa sem vždy zmestí
 
 
 # Témy sú na jednom mieste, v ui/index.html; okno, titulok aj ikona berú farby odtiaľ.
@@ -65,6 +71,59 @@ class Tray(pystray.Icon):
             self.on_balloon_click()
         else:
             super()._on_notify(wparam, lparam)
+
+
+def free_port() -> int:
+    """Port pre vlastnú stránku. S pevným portom pywebview (42001) by okno ukázalo stránku programu, ktorý ho obsadil skôr."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+# --------------------------------------------------------------------------- druhá inštancia
+def ask_running(paths: list[str], addr=IPC_ADDR) -> None:
+    """Bežiacej appke povie, nech ukáže okno, a odovzdá jej cesty z Prieskumníka."""
+    try:
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)       # inak by okno bežiacej appky ostalo vzadu
+        with socket.create_connection(addr, timeout=2) as s:
+            if paths:
+                s.settimeout(10)
+                s.sendall(IPC_SEND + json.dumps(paths[:core.PATHS_MAX]).encode("ascii"))
+            s.shutdown(socket.SHUT_WR)
+            s.settimeout(IPC_TIME)
+            s.recv(1)
+    except OSError:
+        pass
+
+
+def read_request(conn: socket.socket) -> list[str] | None:
+    """[] = len ukázať okno, zoznam ciest = spýtať sa kam. None = niečo iné: port je dostupný každému programu
+    v počítači (aj stránke v prehliadači), preto sa neúplná, pridlhá alebo inak zapísaná správa zahodí."""
+    end, raw = time.monotonic() + IPC_TIME, b""
+    try:
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            conn.settimeout(left)
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            raw += chunk
+            if len(raw) > IPC_MAX or not raw.startswith(IPC_SEND[:len(raw)]):
+                return None
+    except OSError:
+        return None
+    if not raw:
+        return []
+    if not raw.startswith(IPC_SEND):
+        return None
+    try:
+        paths = json.loads(raw[len(IPC_SEND):].decode("ascii"))
+    except (ValueError, RecursionError):
+        return None
+    ok = isinstance(paths, list) and 0 < len(paths) <= core.PATHS_MAX and all(isinstance(p, str) for p in paths)
+    return paths if ok else None
 
 
 # --------------------------------------------------------------------------- JS API
@@ -272,6 +331,125 @@ class Api:
             self._dests.pop(tid, None)
         return {}
 
+    # -- súbory pustené do okna alebo poslané z Prieskumníka
+    def drop_files(self, names):
+        """Úplné cesty pustených súborov dá WebView2 len sem, nie stránke. Stránka ich poslala tesne pred
+        týmto volaním; berieme ich priamo, lebo pywebview by v názve s %20 cestu zmenil."""
+        got = webview.dom._dnd_state["paths"]
+        dropped = [got.pop(0) for _ in range(len(got))]
+        wanted = {str(n) for n in names} if isinstance(names, list) else set()
+        paths = [full for name, full in dropped if name in wanted]
+        if len(paths) > core.PATHS_MAX:
+            return {"error": "toomany"}
+        return self._ctl.parcels.add(paths) or {"error": "nofiles"}
+
+    def drop_parcel(self, id):
+        self._ctl.parcels.drop(str(id))
+        return True
+
+    def send_parcel(self, id, fp, to):
+        id, fp, to = str(id), str(fp), str(to)
+        paths = self._ctl.parcels.get(id)
+        if not paths:
+            return {"error": "nofiles"}
+
+        def go(node):
+            tid = node.upload(fp, paths, to)
+            self._ctl.parcels.drop(id)
+            if to and "/" not in to:
+                self._ctl.remember(fp, to)
+            return {"id": tid}
+        return self._fast(go)
+
+    # -- texty
+    def send_note(self, fp, text):
+        text = core.clean_text(text)
+        if not text:
+            return {"error": "empty"}
+        if len(text.encode("utf-8")) > core.NOTE_MAX:
+            return {"error": "toolong"}
+        return self._fast(lambda n: (n.note(str(fp), text), {})[1])
+
+    def read_clipboard(self):
+        """Len po kliknutí na Vložiť zo schránky."""
+        try:
+            text = core.clean_text(core.clipboard_get())
+        except OSError:
+            return {"error": "clipboard"}
+        if not text:
+            return {"error": "noclip"}
+        return {"error": "toolong"} if len(text.encode("utf-8")) > core.NOTE_MAX else {"text": text}
+
+    def read_note(self, id):
+        n = self._ctl.notes.get(str(id))
+        return {"text": n["text"], "links": n["links"]} if n else {"error": "gone"}
+
+    def copy_note(self, id):
+        n = self._ctl.notes.get(str(id))
+        try:
+            core.clipboard_set(n["text"] if n else "")
+        except OSError:
+            return {"error": "clipboard"}
+        return {}
+
+    def open_note_link(self, id, index):
+        n = self._ctl.notes.get(str(id))
+        if n and type(index) is int and 0 <= index < len(n["links"]):
+            webbrowser.open(n["links"][index]["url"])
+        return {}
+
+    def close_note(self, id):
+        self._ctl.notes.drop(str(id))
+        return self.get_state()
+
+    # -- náhľady a hľadanie
+    def thumb(self, fp, path):
+        def go(node):
+            raw = bytes(node.thumb(str(fp), str(path), 128))
+            if not raw.startswith(b"\xff\xd8\xff") or len(raw) > 262144:
+                return {"error": "notfound"}
+            return {"src": "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")}
+        return self._fast(go)
+
+    def find(self, fp, path, text):
+        text = str(text).strip()[:100]
+        if not text:
+            return {"items": [], "cut": False}
+
+        def go(node):
+            r = node.find(str(fp), str(path), text)
+            return {"items": r["items"], "cut": bool(r["cut"])}
+        return self._fast(go)
+
+    # -- QR kód
+    def qr_start(self):
+        return self._fast(lambda n: self._ctl.qr_start())
+
+    def qr_stop(self):
+        try:
+            self._ctl.qr_stop()
+        except Exception:  # noqa: BLE001
+            core.log.exception("QR kód")
+        return {}
+
+    # -- Prieskumník a nová verzia
+    def set_send_to(self, on):
+        try:
+            core.set_send_to(bool(on))
+        except OSError:
+            core.log.exception("Poslať do")
+            return self.get_state() | {"failed": "sendto"}
+        self._ctl.update(lambda c: setattr(c, "send_to", bool(on)))
+        return self.get_state()
+
+    def set_update_notice(self, on):
+        self._ctl.update(lambda c: setattr(c, "update_notice", bool(on)))
+        return self.get_state()
+
+    def open_release(self):
+        webbrowser.open(update.PAGE)
+        return True
+
     def open_download(self, tid):
         dest = self._dests.get(str(tid))
         if dest and os.path.isdir(dest):
@@ -298,8 +476,10 @@ class Api:
 
 # --------------------------------------------------------------------------- app
 class App:
-    def __init__(self, start_hidden: bool):
+    def __init__(self, start_hidden: bool, send: list[str] = ()):
         self.ctl = core.Controller()
+        if send:
+            self.ctl.parcels.add(list(send), offer=True)
         self.api = Api(self.ctl)
         self.quitting = False
         self.start_hidden = start_hidden
@@ -314,6 +494,14 @@ class App:
                 core.set_autostart(True)
             except OSError:
                 pass
+        if self.ctl.cfg.send_to_on:
+            try:
+                core.set_send_to(True)
+            except OSError:
+                core.log.exception("Poslať do")
+        webview.dom._dnd_state["num_listeners"] = 1      # inak pywebview cesty pustených súborov zahodí
+        self.updates = update.Checker(self.ctl, core.VERSION, core.PACKAGED)
+        self.window.events.minimized += self.api.qr_stop
         self.window.events.shown += lambda: tint_title_bar(theme_of(self.ctl.cfg)["bg"])
         self.window.events.closing += self._on_closing
         self.tray = Tray(core.APP_NAME, icon.draw("off"), core.APP_TITLE, menu=self._menu())
@@ -325,6 +513,7 @@ class App:
         self.ctl.on_new_network = self._on_new_network
         self.ctl.on_pair_request = self._on_pair_request
         self.ctl.on_transfer_done = lambda: self._sound("done")
+        self.ctl.on_note = self._on_note
         self.ctl.on_change = self._on_change
 
     def _menu(self):
@@ -370,6 +559,10 @@ class App:
         self._sound("pair")
         self.tray.notify("Klikni a porovnaj kód na oboch zariadeniach.", f"{name} sa chce prepojiť")
 
+    def _on_note(self, name: str):
+        self._sound("join")
+        self.tray.notify(f"Poslalo ho zariadenie {name}. Klikni a prečítaj si ho v okne.", "Nový text")   # obsah sem nepatrí
+
     def _watch_devices(self):
         """Zvuk, keď príde zariadenie a keď dobehne celý prenos (nie po každom súbore)."""
         while not self.quitting:
@@ -401,6 +594,8 @@ class App:
         self._tell_shown(True)
 
     def _tell_shown(self, shown: bool):
+        if not shown:
+            self.api.qr_stop()
         try:
             self.window.evaluate_js(f"window.onShown && window.onShown({str(shown).lower()})")
         except Exception:  # noqa: BLE001 – okno ešte nemusí byť pripravené
@@ -408,27 +603,47 @@ class App:
 
     def quit(self):
         self.quitting = True
+        self.updates.stop()
         self.ctl.shutdown()
         self.tray.stop()
         self.window.destroy()
 
     def _ipc_listen(self, sock: socket.socket):
+        slots = threading.BoundedSemaphore(4)
         while True:
             try:
                 conn, _ = sock.accept()
-                conn.close()
-                self.show()
             except OSError:
                 return
+            if slots.acquire(blocking=False):       # overenie ciest na sieťovom disku môže trvať, ďalší nech nečakajú
+                threading.Thread(target=self._ipc_serve, args=(conn, slots), daemon=True).start()
+            else:
+                conn.close()
+
+    def _ipc_serve(self, conn: socket.socket, slots):
+        """Cesty len ponúkne v okne „Kam poslať?“. Bez kliknutia používateľa sa nič nepošle."""
+        try:
+            with conn:
+                paths = read_request(conn)
+            if paths is None:
+                return
+            if paths and self.ctl.parcels.add(paths, offer=True):
+                self.ctl.on_change()
+            self.show()
+        except Exception:  # noqa: BLE001
+            core.log.exception("Druhá inštancia")
+        finally:
+            slots.release()
 
     def run(self, sock: socket.socket):
         threading.Thread(target=self._ipc_listen, args=(sock,), daemon=True).start()
         threading.Thread(target=self._watch_devices, daemon=True).start()
         self.tray.run_detached()
         self.ctl.run_background()
+        self.updates.start()
         if self.start_hidden:
             self.window.events.loaded += lambda: self._tell_shown(False)
-        webview.start(gui="edgechromium", private_mode=False,
+        webview.start(gui="edgechromium", private_mode=False, http_port=free_port(),
                       storage_path=str(core.HOME / "webview"), icon=str(icon.ICO_PATH))
 
 
@@ -437,17 +652,15 @@ def main():
     # Bez vlastného ID by sa okno na paneli úloh zlúčilo s Pythonom a malo jeho ikonu.
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("WiFiShare.App")
     # Jediná inštancia: ak port obsadený, poprosíme bežiacu appku o zobrazenie okna.
+    send = sys.argv[2:] if sys.argv[1:2] == ["--send"] else []
     sock = socket.socket()
     try:
         sock.bind(IPC_ADDR)
-        sock.listen(2)
+        sock.listen(8)
     except OSError:
-        try:
-            socket.create_connection(IPC_ADDR, timeout=2).close()
-        except OSError:
-            pass
+        ask_running(send)
         return
-    App(start_hidden="--tray" in sys.argv).run(sock)
+    App(start_hidden="--tray" in sys.argv[1:2], send=send).run(sock)
 
 
 if __name__ == "__main__":

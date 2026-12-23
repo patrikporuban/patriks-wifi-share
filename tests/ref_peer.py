@@ -7,6 +7,7 @@ Slúži na porovnanie s ozajstnými implementáciami: jasnosť má prednosť pre
     python ref_peer.py list|tree 127.0.0.1:22200 <cesta> --home <domov>
     python ref_peer.py get 127.0.0.1:22200 <cesta> <cieľ> --home <domov>
     python ref_peer.py put 127.0.0.1:22200 <súbor> <priečinok> --home <domov>
+    python ref_peer.py qr "wfs:1:127.0.0.1:22200:..." --home <domov>      prepojí sa podľa textu z QR kódu
 
 --auto-accept je iba na testy: potvrdí párovanie bez človeka.
 """
@@ -14,6 +15,7 @@ import argparse
 import base64
 import errno
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -27,6 +29,7 @@ import struct
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,6 +40,8 @@ MAX_FILES = 1000
 MAX_ITEMS = 200_000
 THEMES = {"royal", "midnight", "lagoon", "forest", "dusk", "graphite"}
 BACKGROUNDS = {"none", "dots", "waves", "veil"}
+CAN = ("note", "thumb", "find", "qr")
+MAX_THUMB = 262_144
 PART = re.compile(r"\.wfs-.*\.part", re.I | re.S)
 
 
@@ -188,6 +193,55 @@ def partial_name(peer_fp, target, size, mtime):
     return f".wfs-{hashlib.sha256(text.encode()).hexdigest()[:16]}.part"
 
 
+# --- 11. Voliteľné schopnosti -------------------------------------------------------------------
+
+def proof_of(secret, fpa, fpb):
+    return hmac.new(secret, b"wfs-qr" + bytes.fromhex(fpa) + bytes.fromhex(fpb), hashlib.sha256).hexdigest()
+
+
+def parse_qr(text, subnet=None):
+    """(adresa, port, fp, tajomstvo) z QR kódu, alebo ValueError. Adresa mimo vlastnej siete neplatí."""
+    m = re.fullmatch(r"wfs:1:([0-9.]{7,15}):([0-9]{1,5}):([0-9a-f]{64}):([0-9a-f]{32})", text)
+    if not m or not good_port(int(m[2])):
+        raise ValueError("toto nie je kód WiFi Share")
+    if subnet and ipaddress.IPv4Address(m[1]) not in subnet:
+        raise ValueError("adresa mimo siete")
+    return m[1], int(m[2]), m[3], bytes.fromhex(m[4])
+
+
+def note_of(text):
+    """Text správy bez riadiacich znakov, alebo PeerError badrequest."""
+    if not isinstance(text, str):
+        raise PeerError("badrequest", "text")
+    text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) != "Cc")
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise PeerError("badrequest", "unicode") from None
+    if not 1 <= size <= 65536:
+        raise PeerError("badrequest", "dĺžka")
+    return text
+
+
+def plain(text):
+    """Bez veľkosti písmen a diakritiky."""
+    text = unicodedata.normalize("NFD", unicodedata.normalize("NFD", text).casefold())
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def jpeg_size(data):
+    """(šírka, výška) z hlavičky JPEG, inak ValueError."""
+    if data[:3] != b"\xff\xd8\xff":
+        raise ValueError("nie je JPEG")
+    pos = 2
+    while pos + 9 <= len(data) and data[pos] == 0xFF:
+        kind, size = data[pos + 1], int.from_bytes(data[pos + 2:pos + 4], "big")
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[pos + 7:pos + 9], "big"), int.from_bytes(data[pos + 5:pos + 7], "big")
+        pos += 2 + size
+    raise ValueError("bez rozmerov")
+
+
 class Home:
     """Identita a spárované zariadenia v jednom priečinku."""
 
@@ -204,6 +258,7 @@ class Home:
         self.fp = fp_of(self.cert)
         self.store = self.dir / "ref-paired.json"
         self.paired = json.loads(self.store.read_text("utf-8")) if self.store.exists() else {}
+        self.can = {}                   # fp -> čo zariadenie naposledy ohlásilo v hello
 
     def add(self, cert, name, kind):
         with self.lock:
@@ -411,7 +466,9 @@ def good_port(v):
 # --- Server -------------------------------------------------------------------------------------
 
 class Server:
-    """decide(meno, druh, kód) -> Event s atribútom ok. rival(ip, fp) -> True: naše vlastné párovanie má prednosť."""
+    """decide(meno, druh, kód) -> Event s atribútom ok. rival(ip, fp) -> True: naše vlastné párovanie má prednosť.
+    can: čo ohlási v hello, None ako staré zariadenie. thumbs(cesta, strana) -> JPEG alebo None (štandardná
+    knižnica obrázky nevie)."""
 
     def __init__(self, home, name="Ref", kind="windows", decide=None, rival=lambda ip, fp: False,
                  idle=120.0, anon_idle=30.0, anon_life=90.0, handshake=10.0, decision=60.0,
@@ -425,6 +482,8 @@ class Server:
         self.pairing, self.cool_all, self.cool_addr = False, 0.0, {}
         self.sock, self.port = None, None
         self.seen = {}                  # fp -> (adresa, port), kam sa dá pripojiť späť bez mDNS
+        self.can, self.thumbs, self.event = ("note", "find", "qr"), None, lambda kind, data: None
+        self.qr, self.notes, self.drawing = None, {}, {}
 
     def start(self, ip, port, subnet=None):
         self.subnet = subnet or ipaddress.ip_network(f"{ip}/{8 if ip.startswith('127.') else 24}", False)
@@ -523,6 +582,9 @@ class Server:
         c.name = clean(q.get("name", "")) or "?"
         c.kind = "android" if q.get("kind") == "android" else "windows"
         c.back = good_port(q.get("port"))
+        c.can = [x for x in CAN if x in q["can"]] if isinstance(q.get("can"), list) else []
+        if c.fp:
+            self.home.can[c.fp] = c.can
         if c.fp and c.back:
             self.seen[c.fp] = (c.ip, c.back)
         while True:
@@ -533,6 +595,8 @@ class Server:
                 if op == "hello":
                     ans = {"v": 1, "name": self.name, "kind": self.kind, "paired": bool(c.fp),
                            "port": self.port}
+                    if self.can is not None:
+                        ans["can"] = [*self.can, *(["thumb"] if self.thumbs else [])]
                     c.send({**ans, "look": self.look} if c.fp else ans)
                 elif c.anon and op == "pair":
                     return self._pair(c, q)
@@ -541,6 +605,8 @@ class Server:
                 elif op == "unpair":
                     return self._unpair(c)
                 elif op in ("list", "tree", "get", "put", "mkdir", "delete", "rename", "look"):
+                    getattr(self, f"op_{op}")(c, q)
+                elif self.can is not None and (op in ("note", "find") or op == "thumb" and self.thumbs):
                     getattr(self, f"op_{op}")(c, q)
                 else:
                     raise PeerError("badrequest", "op")
@@ -560,8 +626,10 @@ class Server:
     # párovanie, strana B
     def _pair(self, c, q):
         try:
-            cert, commit = base64.b64decode(q["cert"], validate=True), bytes.fromhex(q["commit"])
-            if len(commit) != 32:
+            cert = base64.b64decode(q["cert"], validate=True)
+            by_qr = self.can is not None and "proof" in q
+            commit = b"" if by_qr else bytes.fromhex(q["commit"])
+            if not by_qr and len(commit) != 32:
                 raise ValueError
             check_cert(cert)
         except (KeyError, TypeError, ValueError):
@@ -579,6 +647,8 @@ class Server:
         if busy:
             c.send({"err": "busy"})
             return
+        if by_qr:
+            return self._pair_qr(c, cert, fp, q["proof"])
         done = False
         try:
             # od poslania Nb sa pokus počíta: inak by útočník mohol skúšať, kým mu kód nevyjde
@@ -602,6 +672,32 @@ class Server:
                 if not done:
                     self.cool_all = time.monotonic() + self.t.busy_all
                     self.cool_addr[c.ip] = time.monotonic() + self.t.busy_addr
+
+    def qr_start(self, seconds=120.0):
+        secret = secrets.token_bytes(16)
+        self.qr = secret, time.monotonic() + seconds
+        return f"wfs:1:{self.sock.getsockname()[0]}:{self.port}:{self.home.fp}:{secret.hex()}"
+
+    def _pair_qr(self, c, cert, fp, proof):
+        """Volá sa s obsadeným self.pairing."""
+        with self.lock:
+            self.pairing = False
+            (secret, until), self.qr = self.qr or (None, 0.0), None         # platí raz
+            shown = secret and time.monotonic() < until
+            good = shown and isinstance(proof, str) and proof.isascii() \
+                and hmac.compare_digest(proof, proof_of(secret, fp, self.home.fp))
+            if shown and not good:
+                self.cool_all = time.monotonic() + self.t.busy_all
+                self.cool_addr[c.ip] = time.monotonic() + self.t.busy_addr
+        if not good:
+            c.send({"err": "rejected"})
+            return
+        self.home.add(cert, c.name, c.kind)
+        self.home.can[fp] = c.can
+        if c.back:
+            self.seen[fp] = (c.ip, c.back)
+        c.send({"ok": True})
+        self.event("paired", {"fp": fp, "name": c.name})
 
     # súbory
     def _local(self, path, need="read", follow_last=True):
@@ -824,6 +920,63 @@ class Server:
         c.send({"look": self.look})
 
 
+    # voliteľné schopnosti
+    def op_note(self, c, q):
+        text, now = note_of(q.get("text")), time.monotonic()
+        with self.lock:
+            recent = [x for x in self.notes.get(c.fp, ()) if now - x < 60]
+            if len(recent) >= 20:
+                raise PeerError("busy")
+            self.notes[c.fp] = recent + [now]
+        self.event("note", {"fp": c.fp, "name": c.name, "text": text})
+        c.send({"ok": True})
+
+    def op_thumb(self, c, q):
+        if not whole(q.get("max"), 512) or q["max"] < 64:
+            raise PeerError("badrequest", "max")
+        _, _, here = self._local(q.get("path"))
+        with self.lock:
+            if self.drawing.get(c.fp, 0) >= 2:
+                raise PeerError("busy")
+            self.drawing[c.fp] = self.drawing.get(c.fp, 0) + 1
+        try:
+            data = self.thumbs(here, q["max"]) if os.path.isfile(here) else None
+        finally:
+            with self.lock:
+                self.drawing[c.fp] -= 1
+        if not data:
+            raise PeerError("notfound")
+        c.send({"size": len(data)})
+        c.data(data)
+        c.send({"done": True})
+
+    def op_find(self, c, q):
+        text, path = q.get("text"), q.get("path")
+        if not isinstance(text, str) or not 1 <= len(text) <= 100:
+            raise PeerError("badrequest", "text")
+        want, end, hits = plain(text), time.monotonic() + 10, []
+
+        def add(name, it):
+            """Pridá položku, ak sedí jej vlastné meno. False: treba skončiť."""
+            if want in plain(name.rpartition("/")[2]):
+                hits.append({**it, "name": name})
+            return len(hits) < 500 and time.monotonic() < end
+
+        def walk(folder, root, prefix):
+            for e, it in self._children(folder, root, False):
+                if not add(prefix + e.name, it) or it["dir"] and not walk(e.path, root, prefix + e.name + "/"):
+                    return False
+            return True
+        if check_path(path):
+            sh, parts, here = self._local(path)
+            whole_ = walk(here, long(sh.path), "") if os.path.isdir(here) else add(parts[-1], self._item(parts[-1], here))
+        else:
+            whole_ = all(add(s.name, {"dir": True}) and walk(long(s.path), long(s.path), s.name + "/")
+                         for s in self.shares if s.enabled)
+        for page in pages(hits):
+            c.send(page if page["more"] or whole_ else {**page, "cut": True})
+
+
 def newer_look(mine, theirs):
     if (isinstance(theirs, dict) and whole(theirs.get("at")) and theirs["at"] > mine["at"]
             and theirs["at"] <= time.time() + 86400 and isinstance(theirs.get("theme"), str)
@@ -873,10 +1026,11 @@ def client_context(files=None):
 
 
 class Client:
-    """Jedno spojenie. fp=None: anonymné. files alebo ctx: iná identita či TLS než z home (pre testy)."""
+    """Jedno spojenie. fp=None: anonymné. files alebo ctx: iná identita či TLS než z home (pre testy).
+    can=None: hello bez schopností, ako staré zariadenie."""
 
     def __init__(self, addr, port, home=None, fp=None, name="Ref", kind="windows", hello=True,
-                 timeout=20.0, source=None, files=None, ctx=None, port_back=None):
+                 timeout=20.0, source=None, files=None, ctx=None, port_back=None, can=CAN):
         self.home = home
         ctx = ctx or client_context(files or ((home.cert_file, home.key_file) if fp else None))
         try:
@@ -895,8 +1049,9 @@ class Client:
             self.close()
             raise PeerError("rejected", "iný certifikát než spárovaný")
         try:
-            q = {"op": "hello", "v": 1, "name": name, "kind": kind} | ({"port": port_back} if port_back else {})
-            self.info = self.ask(q) if hello else {}
+            self.first = {"op": "hello", "v": 1, "name": name, "kind": kind} | ({"port": port_back} if port_back else {}) \
+                | ({"can": list(can)} if can is not None else {})
+            self.info = self.ask(self.first) if hello else {}
         except BaseException:
             self.close()
             raise
@@ -935,8 +1090,8 @@ class Client:
         ok = confirm(self.c, decide(name, kind, code_of(self.home.fp, self.server_fp, na, nb)), decision)
         return self.home.add(self.server_cert, name, kind) if ok else None
 
-    def items(self, op, path):
-        out, got = [], self.ask({"op": op, "path": path})
+    def items(self, op, path, **more):
+        out, got = [], self.ask({"op": op, "path": path, **more})
         while True:
             page = got.get("items")
             if not isinstance(page, list) or len(page) > PAGE or not all(isinstance(i, dict) for i in page):
@@ -949,6 +1104,7 @@ class Client:
                     raise Closed("zlá položka")
             out += page
             if not got.get("more"):
+                self.cut = got.get("cut") is True
                 return out
             if not page or len(out) > MAX_ITEMS:
                 raise Closed("nekonečný zoznam")
@@ -959,6 +1115,37 @@ class Client:
 
     def tree(self, path):
         return self.items("tree", path)
+
+    def need(self, op):
+        can = self.info.get("can")
+        if not isinstance(can, list) or op not in can:
+            raise PeerError("unsupported", op)
+
+    def note(self, text):
+        self.need("note")
+        return self.ask({"op": "note", "text": note_of(text)})
+
+    def find(self, path, text):
+        """(položky, či server skončil skôr)"""
+        self.need("find")
+        return self.items("find", path, text=text), self.cut
+
+    def thumb(self, path, longest=256):
+        self.need("thumb")
+        size = self.ask({"op": "thumb", "path": path, "max": longest}).get("size")
+        if not whole(size, MAX_THUMB) or not size:
+            raise Closed("zlá veľkosť náhľadu")
+        data = b""
+        while len(data) < size:
+            chunk = self.c.frame()
+            if not isinstance(chunk, bytes) or len(data) + len(chunk) > size:
+                raise Closed("iné dáta, než boli ohlásené")
+            data += chunk
+        if self.answer().get("done") is not True:
+            raise Closed("chýba done")
+        if data[:3] != b"\xff\xd8\xff":
+            raise PeerError("io", "nie je JPEG")
+        return data
 
     def get(self, files):
         """Surové get: [(hlavička, dáta)] v pamäti, pre malé súbory."""
@@ -1046,9 +1233,27 @@ class Client:
         return "done"
 
 
+def pair_qr(text, home, subnet=None, proof=None, cert=None, **kw):
+    """Strana A párovania podľa QR kódu. proof a cert podvrhnú iné hodnoty (pre testy). Vráti fp servera."""
+    addr, port, fp, secret = parse_qr(text, subnet)
+    with Client(addr, port, home, hello=False, **kw) as c:
+        if c.server_fp != fp:                   # ešte pred prvým rámcom
+            raise PeerError("rejected", "iné zariadenie než v kóde")
+        c.info = c.ask(c.first)
+        c.need("qr")
+        got = c.ask({"op": "pair", "cert": base64.b64encode(cert or home.cert).decode(),
+                     "proof": proof_of(secret, home.fp, fp) if proof is None else proof})
+        if got.get("ok") is not True:
+            raise Closed("zlá odpoveď")
+        return home.add(c.server_cert, clean(c.info.get("name", "")) or "?",
+                        "android" if c.info.get("kind") == "android" else "windows")
+
+
 # --- Uzol s rovnakým rozhraním ako FastNode, aby testy vedeli skúšať oboch rovnako ----------------
 
 class RefNode:
+    QR_TIME = 120.0
+
     def __init__(self, home, name, on_event=lambda kind, data: None, **times):
         self.home, self.name, self.on_event = Home(home), name, on_event
         self.fp, self.port, self.running, self.error = self.home.fp, None, False, None
@@ -1060,6 +1265,7 @@ class RefNode:
         self.server = Server(self.home, self.name, decide=lambda n, k, c: self._ask(n, k, c, True),
                              rival=self._rival, **self.times)
         self.server.shares, self.server.look = list(shares), self.look
+        self.server.event = self.on_event
         try:
             self.server.start(ip, port, subnet)
         except OSError as exc:
@@ -1109,10 +1315,10 @@ class RefNode:
                     out["client"] = c
                     if out["dropped"]:
                         return
+                    self.addr[c.server_fp] = (addr, port)       # skôr než uloženie, podľa ktorého sa už dá volať
                     fp = c.pair(lambda n, k, code: shown.append(code) or self._ask(n, k, code, False))
                 if not fp:
                     raise PeerError("rejected")
-                self.addr[fp] = (addr, port)
                 self.state = None
             except (PeerError, Closed, KeyError, TypeError, ValueError) as exc:
                 if not out["dropped"] and self.out is out:
@@ -1145,7 +1351,7 @@ class RefNode:
         self.state = None
 
     def paired(self):
-        return [dict(r) for r in self.home.paired.values()]
+        return [{**r, "can": self.home.can.get(fp, [])} for fp, r in self.home.paired.items()]
 
     def unpair(self, fp):
         self.home.remove(fp)
@@ -1157,7 +1363,10 @@ class RefNode:
         where = self.addr.get(fp) or self.server.seen.get(fp)
         if not where:
             raise PeerError("offline")
-        return Client(*where, self.home, fp, self.name, port_back=self.port)
+        c = Client(*where, self.home, fp, self.name, port_back=self.port)
+        can = c.info.get("can")
+        self.home.can[fp] = [x for x in CAN if x in can] if isinstance(can, list) else []
+        return c
 
     def list(self, fp, path):
         with self._open(fp) as c:
@@ -1175,6 +1384,25 @@ class RefNode:
 
     def rename(self, fp, path, to):
         self._simple(fp, op="rename", path=path, to=to)
+
+    def qr_start(self):
+        return {"text": self.server.qr_start(self.QR_TIME), "left": int(self.QR_TIME)}
+
+    def qr_stop(self):
+        self.server.qr = None
+
+    def note(self, fp, text):
+        with self._open(fp) as c:
+            c.note(text)
+
+    def find(self, fp, path, text):
+        with self._open(fp) as c:
+            items, cut = c.find(path, text)
+            return {"items": items, "cut": cut}
+
+    def thumb(self, fp, path, max=256):
+        with self._open(fp) as c:
+            return c.thumb(path, max)
 
     def _job(self, fp, direction, work):
         tid = secrets.token_hex(4)
@@ -1278,7 +1506,7 @@ def split_addr(text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Referenčný partner pre protokol WiFi Share")
-    ap.add_argument("cmd", choices=["serve", "pair", "list", "tree", "get", "put"])
+    ap.add_argument("cmd", choices=["serve", "pair", "qr", "list", "tree", "get", "put"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--home", required=True)
     ap.add_argument("--ip", default="127.0.0.1")
@@ -1297,6 +1525,9 @@ def main(argv=None):
                 time.sleep(1)
         except KeyboardInterrupt:
             srv.stop()
+        return 0
+    if a.cmd == "qr":
+        print(f"spárované s {pair_qr(a.args[0], home)}")
         return 0
     addr, port = split_addr(a.args[0])
     if a.cmd == "pair":
@@ -1330,5 +1561,5 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         sys.exit(main())
-    except (PeerError, Closed) as exc:
+    except (PeerError, Closed, ValueError) as exc:
         sys.exit(f"chyba: {exc}")

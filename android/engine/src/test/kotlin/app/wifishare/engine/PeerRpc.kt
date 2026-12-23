@@ -2,13 +2,15 @@ package app.wifishare.engine
 
 import java.io.File
 import java.net.InetAddress
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Rovnaké rozhranie ako fast.FastNode, riadky JSON [metóda, argumenty], aby tests/conformance.py skúšal aj tento engine. */
 fun rpc(home: File, name: String) {
     val store = FolderStore(home)
     val events = CopyOnWriteArrayList<List<Any?>>()
-    val node = Node(store.identity(), store, name, "android") { e ->
+    lateinit var node: Node
+    node = Node(store.identity(), store, name, "android", thumbs = ::pictureOf, lan = { InetAddress.getByName("127.0.0.1") to 8 }) { e ->
         events.add(when (e) {
             is Event.LookChanged -> listOf("look", e.look.json())
             is Event.PairRequest -> listOf("pair_request", e.name)
@@ -16,6 +18,7 @@ fun rpc(home: File, name: String) {
             is Event.PairedWith -> listOf("paired", e.name)
             is Event.Unpaired -> listOf("unpaired", e.name)
             is Event.Activity -> listOf("activity", mapOf("kind" to e.kind, "text" to "${e.who} ${e.file ?: ""}"))
+            is Event.Note -> listOf("note", mapOf("fp" to e.fp, "name" to e.name, "text" to e.text))
             is Event.TransferDone -> listOf("transfer_done", e.view.id)
         })
     }
@@ -25,6 +28,9 @@ fun rpc(home: File, name: String) {
     fun shares(l: Any?) = (l as List<Obj>).filter { it.bool("enabled") == true }
         .map { Share(it.text("path")!!, it.text("name")!!, Mode.of(it.text("mode"))!!, FileFs(File(it.text("path")!!))) }
 
+    fun row(i: Item) = mapOf("name" to i.name, "dir" to i.dir, "size" to i.size, "mtime" to i.mtime, "mode" to i.mode?.id)
+    /** Tvar, v akom výsledky vracia fast.FastNode. */
+    fun hit(i: Item) = row(i).filter { (k, v) -> v != null && !(i.dir && (k == "size" || k == "mtime" && v == 0L)) }
     fun way(up: Boolean) = if (up) "up" else "down"
 
     fun get(k: Any?): Any? = when (k) {
@@ -50,7 +56,7 @@ fun rpc(home: File, name: String) {
             "@events" -> return events.toList()
             "@get" -> return get(a[0])
             "nearby" -> return emptyList<Any>()
-            "paired" -> return node.paired().map { mapOf("fp" to it.fp, "name" to it.name, "kind" to it.kind, "online" to node.recent(it.fp), "addr" to it.addr, "paired_at" to it.pairedAt) }
+            "paired" -> return node.paired().map { mapOf("fp" to it.fp, "name" to it.name, "kind" to it.kind, "online" to node.recent(it.fp), "addr" to it.addr, "paired_at" to it.pairedAt, "can" to node.can(it.fp).toList()) }
             "clients" -> return node.clients().map {
                 mapOf("fp" to it.fp, "name" to it.name, "kind" to it.kind, "file" to it.file, "share" to it.share,
                     "direction" to (if (it.file == null) null else way(it.up)), "percent" to it.percent, "active" to it.active)
@@ -58,7 +64,11 @@ fun rpc(home: File, name: String) {
             "pairing" -> return node.pairView()?.let {
                 mapOf("name" to it.name, "kind" to it.kind, "incoming" to it.incoming, "state" to it.stage.name.lowercase(), "code" to it.code, "error" to it.error)
             }
-            "list" -> return node.list(s(0), s(1)).map { mapOf("name" to it.name, "dir" to it.dir, "size" to it.size, "mtime" to it.mtime, "mode" to it.mode?.id) }
+            "list" -> return node.list(s(0), s(1)).map(::row)
+            "find" -> return node.find(s(0), s(1), s(2)).let { mapOf("items" to it.items.map(::hit), "cut" to it.cut) }
+            "thumb" -> return Base64.getEncoder().encodeToString(node.thumb(s(0), s(1), (a.getOrNull(2) as Long? ?: 256).toInt()))
+            "note" -> node.note(s(0), s(1))
+            "pairQr" -> node.pairQr(s(0))
             "download" -> return node.download(s(0), texts(a[1]), FileFs(File(s(2)).apply { mkdirs() }))
             "upload" -> return node.upload(s(0), s(2)) { texts(a[1]).flatMap { val f = File(it); FsSource.tree(FileFs(f.parentFile), listOf(f.name)) } }
             "transfers" -> return node.transfers().map {

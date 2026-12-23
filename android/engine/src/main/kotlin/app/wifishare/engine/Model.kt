@@ -31,6 +31,9 @@ class Nearby(val id: String, val name: String, val kind: String, val addr: Strin
 /** Položka v prehliadači; [mode] majú len samotné zdieľané priečinky. */
 class Item(val name: String, val dir: Boolean, val size: Long, val mtime: Long, val mode: Mode? = null)
 
+/** Výsledok hľadania; [cut] = server skončil skôr, než prešiel všetko. */
+class Found(val items: List<Item>, val cut: Boolean)
+
 enum class PairStage { CONNECTING, COMPARE, WAITING, FAILED }
 class PairView(val name: String, val kind: String, val incoming: Boolean, val stage: PairStage, val code: String?, val error: String?)
 
@@ -52,6 +55,8 @@ sealed class Event {
     /** [kind]: login | down | up | blocked. */
     class Activity(val kind: String, val who: String, val file: String?) : Event()
     class TransferDone(val view: TransferView) : Event()
+    /** Text alebo odkaz, ktorý sem niekto poslal. Nepatrí do záznamu ani na disk. */
+    class Note(val fp: String, val name: String, val text: String) : Event()
 }
 
 interface Store {

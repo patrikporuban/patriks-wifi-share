@@ -9,7 +9,10 @@ Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cl
 ## Čo vie
 
 - **Rýchly šifrovaný režim** medzi zariadeniami s appkou. Prerušený prenos pokračuje tam, kde skončil.
-- **Nájde zariadenia samo.** Prepojíš ich raz, porovnaním šesťmiestneho kódu na oboch obrazovkách.
+- **Nájde zariadenia samo.** Prepojíš ich raz, porovnaním šesťmiestneho kódu alebo naskenovaním QR kódu.
+- **Pretiahni a pošli.** Súbory pustíš na zariadenie v okne alebo ich pošleš z Prieskumníka cez **Poslať do**.
+- **Texty a odkazy** pošleš priamo na druhé zariadenie.
+- **Náhľady fotiek a hľadanie** v priečinkoch druhého zariadenia.
 - **Viac zariadení naraz**, oboma smermi. Priebeh a rýchlosť vidíš v rohu okna.
 - **Vlastné pravidlá pre každú sieť.** V novej sieti sa appka najprv opýta a dovtedy nič nezdieľa.
 - **Práva pre každý priečinok:** iba čítať, čítať a nahrávať nové, alebo všetko.
@@ -41,13 +44,25 @@ Otvor appku na oboch zariadeniach v tej istej Wi-Fi. V časti **Nájdené v siet
 
 Potvrď ho, len ak je na oboch obrazovkách **rovnaký**. Práve to zaručuje, že sa medzi vás nikto nevložil.
 
+S telefónom to ide aj bez porovnávania: v počítači klikni na **Ukázať QR kód** a v telefóne vyber **Naskenovať QR kód**. Kód platí dve minúty a dá sa použiť raz.
+
+![QR kód na prepojenie](docs/img/qr-kod.png)
+
 ### 3. Prenášaj súbory
 
-Klikni na prepojené zariadenie, otvor priečinok a vyber súbory. Do priečinka, ktorý to dovoľuje, môžeš aj posielať.
+Klikni na prepojené zariadenie, otvor priečinok a vyber súbory. Do priečinka, ktorý to dovoľuje, môžeš aj posielať. Súbory do neho pošleš aj tak, že ich z Prieskumníka pretiahneš na zariadenie, v 2D aj v 3D pohľade.
+
+V Prieskumníkovi funguje aj pravé tlačidlo myši, **Poslať do**, **Patrik's WiFi Share**. Vo Windows 11 je táto ponuka pod **Zobraziť ďalšie možnosti**.
 
 | Výber súborov | Prenosy v rohu okna |
 |---|---|
-| ![Výber súborov na telefóne](docs/img/subory.png) | ![Tri prenosy naraz](docs/img/prenosy.png) |
+| ![Výber fotiek s náhľadmi](docs/img/nahlady.png) | ![Tri prenosy naraz](docs/img/prenosy.png) |
+
+### Texty a odkazy
+
+Pri prepojenom zariadení klikni na **Poslať text**. Na druhej strane sa ukáže karta, z ktorej sa text dá skopírovať alebo odkaz otvoriť. Nič sa neposiela, nekopíruje ani neotvára samo a prijatý text sa nikam neukladá.
+
+![Prijatý text s odkazom](docs/img/prijaty-text.png)
 
 ### 3D pohľad
 
@@ -69,6 +84,8 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 |---|---|---|
 | Spúšťať s Windows | vypnuté | Appka po prihlásení čaká pri hodinách. |
 | Vyhľadávanie v sieti | zapnuté | Zariadenia sa nájdu cez mDNS. Po vypnutí nie si v sieti vidno a adresu zadáš ručne. |
+| Poslať do v Prieskumníkovi | zapnuté | Pridá appku do ponuky **Poslať do**. |
+| Upozorniť na novú verziu | zapnuté | Raz za deň sa opýta GitHubu na číslo poslednej verzie. Nič nesťahuje ani neinštaluje. |
 | Prístup cez FTP | zapnuté | Pre zariadenia bez appky, vždy šifrovane. |
 | Povoliť aj nešifrované FTP | vypnuté | Pre Prieskumníka a staršie programy. |
 
@@ -81,7 +98,7 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
   <img src="docs/img/android-laguna.png" width="24%" alt="Téma Lagúna">
 </p>
 
-Funguje rovnako ako vo Windows. Súbory môžeš do počítača poslať aj z inej appky cez **Zdieľať**, prijaté sa ukladajú do priečinka **Stiahnuté / WiFi Share**.
+Funguje rovnako ako vo Windows. Súbory môžeš do počítača poslať aj z inej appky cez **Zdieľať**, rovnako texty a odkazy. Prijaté súbory sa ukladajú do priečinka **Stiahnuté / WiFi Share**.
 
 ### Inštalácia
 
@@ -93,6 +110,8 @@ Funguje rovnako ako vo Windows. Súbory môžeš do počítača poslať aj z ine
 
 - Rýchly režim používa TLS 1.3 a obe strany sa preukazujú kľúčom, ktorý si vymenili pri prepojení. Neprepojené zariadenie sa k súborom nedostane.
 - Appka zdieľa len v sieťach, ktoré povolíš, a len zariadeniam z tej istej siete.
+- Súbory ani texty nejdú cez internet. Jediné spojenie von je otázka GitHubu na novú verziu, ktorá sa dá vypnúť.
+- Telefón použije kameru, len kým máš otvorené skenovanie QR kódu. Obraz sa nikam neukladá.
 - Sieť neprehľadáva. Používa bežné mDNS, rovnako ako tlačiarne alebo televízory.
 - Kto je v tej istej Wi-Fi, vidí názov zariadenia a vie zdieľanie zahltiť, k súborom sa však nedostane.
 - Program neprešiel nezávislým bezpečnostným auditom.
@@ -115,6 +134,7 @@ python tests/test_ui.py
 python tests/test_page.py
 python tests/test_ftps.py
 python tests/test_fast.py
+python tests/test_app14.py
 ```
 
 Mobilnú appku zostavíš v priečinku [`android`](android) s JDK 21 a Android SDK:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import ipaddress
 import json
 import logging
@@ -15,15 +16,18 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.filesystems import AbstractedFS
 from pyftpdlib.handlers import FTPHandler
 from pyftpdlib.servers import ThreadedFTPServer
 
+import update
 from networks import Network, current_networks
 
 try:
@@ -51,6 +55,10 @@ LOG_PATH = HOME / "wifishare.log"
 FIREWALL_RULE = "WiFi Share (FTP)"
 THEME_IDS = ("royal", "midnight", "lagoon", "forest", "dusk", "graphite")
 BACKGROUNDS = ("none", "dots", "waves", "veil")
+PACKAGED = bool(getattr(sys, "frozen", False))
+NOTE_MAX = 65536                  # bajty textu, viac protokol nedovolí
+NOTES_KEPT = 50                   # prijaté texty sú len v pamäti, najstaršie nad tento počet sa zahodia
+PATHS_MAX = 20000                 # súbory naraz pustené do okna alebo poslané z Prieskumníka
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 CREATE_NO_WINDOW = 0x08000000
 
@@ -97,6 +105,11 @@ class Config:
     ftp_plain: bool = False               # pustiť aj bez šifrovania (Prieskumník vo Windows FTPS nevie)
     share_look: bool = True               # rovnaký vzhľad na prepojených zariadeniach
     look_at: int = 0                      # kedy používateľ naposledy zmenil vzhľad
+    send_to: bool | None = None           # položka v ponuke Poslať do; None = zapnuté len v zabalenom programe
+    last_folder: dict[str, str] = field(default_factory=dict)    # zariadenie → priečinok, kam sa naposledy posielalo
+    update_notice: bool = True
+    update_at: int = 0                    # kedy sa appka naposledy pýtala GitHubu
+    update_latest: str = ""
     shares: list[Share] = field(default_factory=list)
 
     @classmethod
@@ -112,9 +125,15 @@ class Config:
             raw.setdefault("networks", {})[name] = {"allow": True, "folders": {}}
         known = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
         cfg = cls(**known, shares=shares)
+        if not isinstance(cfg.last_folder, dict):
+            cfg.last_folder = {}
         if cfg.fast_port == cfg.port:                        # vlastný FTP port z čias pred rýchlym režimom
             cfg.fast_port += 1
         return cfg
+
+    @property
+    def send_to_on(self) -> bool:
+        return PACKAGED if self.send_to is None else self.send_to is True
 
     @property
     def look(self) -> dict:
@@ -142,6 +161,125 @@ def clean_name(name) -> str:
     """Názov zariadenia bez riadiacich a smer textu meniacich znakov, najviac 40 znakov."""
     text = "".join(c for c in str(name or "") if c.isprintable())
     return " ".join(text.split())[:40].strip()
+
+
+# --------------------------------------------------------------------------- text a odkazy
+def clean_text(text) -> str:
+    """Text bez riadiacich znakov (okrem nového riadka a tabulátora) a bez znakov, ktoré menia smer písma:
+    čo okno ukáže, to sa aj skopíruje a otvorí."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n") if isinstance(text, str) else ""
+    text = re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", "", text)
+    return text if text.strip() else ""
+
+
+def links_in(text: str) -> list[dict]:
+    """Odkazy http a https v texte, najviac päť. host je počítač, na ktorý adresa naozaj vedie."""
+    out: list[dict] = []
+    for url in re.findall(r"(?i)\bhttps?://[^\s<>\"'`{}|\\^]+", text):
+        url = url.rstrip(".,;:!?")
+        while url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1].rstrip(".,;:!?")
+        try:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").encode("idna").decode("ascii")
+            parts.port                          # neplatný port vyhodí ValueError
+        except (ValueError, UnicodeError):
+            continue
+        if parts.scheme in ("http", "https") and host and len(url) <= 2000 and url not in [x["url"] for x in out]:
+            out.append({"url": url, "host": host})
+        if len(out) == 5:
+            break
+    return out
+
+
+class Notes:
+    """Texty prijaté z prepojených zariadení. Len v pamäti: nejdú do nastavení, do denníka ani do aktivity."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self.lock = threading.Lock()
+
+    def add(self, name: str, text: str) -> None:
+        with self.lock:
+            self.items.append({"id": secrets.token_hex(8), "name": name, "text": text, "links": links_in(text)})
+            del self.items[:-NOTES_KEPT]
+
+    def brief(self) -> list[dict]:
+        with self.lock:
+            return [{"id": n["id"], "name": n["name"]} for n in self.items]
+
+    def get(self, id: str) -> dict | None:
+        with self.lock:
+            return next((n for n in self.items if n["id"] == id), None)
+
+    def drop(self, id: str) -> None:
+        with self.lock:
+            self.items = [n for n in self.items if n["id"] != id]
+
+
+# --------------------------------------------------------------------------- súbory na poslanie
+def usable_paths(paths) -> list[str]:
+    """Existujúce súbory a priečinky s úplnou cestou (C:\\... alebo \\\\server\\priečinok\\...), každý raz."""
+    out: dict[str, str] = {}
+    for p in paths:
+        if not isinstance(p, str) or len(p) > 32767 or "\0" in p \
+                or not re.match(r"[A-Za-z]:[\\/]|\\\\[^\\/?.][^\\/]*\\[^\\/]", p):
+            continue
+        try:
+            p = os.path.normpath(p)
+            if os.path.isfile(p) or os.path.isdir(p):
+                out.setdefault(os.path.normcase(p), p)
+        except (OSError, ValueError):
+            continue
+    return list(out.values())
+
+
+class Parcels:
+    """Cesty, ktoré čakajú na výber zariadenia. Okno pozná len číslo zásielky, počet a pár názvov."""
+
+    def __init__(self):
+        self.items: dict[str, list[str]] = {}
+        self.offered: str | None = None         # zásielka z Prieskumníka, na ktorú sa má okno opýtať
+        self.lock = threading.Lock()
+
+    def add(self, paths: list[str], offer: bool = False) -> dict | None:
+        paths = usable_paths(paths)
+        if not paths:
+            return None
+        with self.lock:
+            id = secrets.token_hex(8)
+            if offer:
+                self.items.pop(self.offered, None)
+                self.offered = id
+            self.items[id] = paths
+            for old in [k for k in self.items if k != self.offered][:-4]:
+                del self.items[old]
+        return self.brief(id)
+
+    def brief(self, id: str | None) -> dict | None:
+        with self.lock:
+            paths = self.items.get(id)
+        return {"id": id, "count": len(paths), "names": [os.path.basename(p) or p for p in paths[:3]]} if paths else None
+
+    def get(self, id: str) -> list[str] | None:
+        with self.lock:
+            return self.items.get(id)
+
+    def drop(self, id: str) -> None:
+        with self.lock:
+            self.items.pop(id, None)
+            if self.offered == id:
+                self.offered = None
+
+
+# --------------------------------------------------------------------------- QR kód
+def qr_svg(text: str) -> str:
+    """Tmavý kód na bielom s okrajom štyroch bodov, v každej téme rovnaký, aby ho fotoaparát prečítal."""
+    import segno
+    out = io.BytesIO()
+    segno.make(text, error="m", micro=False).save(out, kind="svg", border=4, dark="#000000", light="#ffffff",
+                                                  xmldecl=False, svgns=True, omitsize=True, nl=False)
+    return out.getvalue().decode("utf-8")
 
 
 # --------------------------------------------------------------------------- virtual root
@@ -514,6 +652,7 @@ class Controller:
 
     POLL = 5             # poistka; zmenu siete ohlási Windows hneď
     POLL_FAST = 2        # chvíľu po zmene, kým sa pripojenie ustáli
+    QR_GRACE = 1.2       # čakanie na ohlásené prepojenie po použití QR kódu
 
     def __init__(self):
         HOME.mkdir(parents=True, exist_ok=True)
@@ -525,6 +664,10 @@ class Controller:
         self.on_new_network = lambda name: None
         self.on_pair_request = lambda name: None
         self.on_transfer_done = lambda: None
+        self.on_note = lambda name: None
+        self.notes = Notes()
+        self.parcels = Parcels()
+        self._qr: dict | None = None
         self._announced: set[str] = set()
         self._candidate: str | None = None
         self._fast_until = 0.0
@@ -574,6 +717,17 @@ class Controller:
             self.on_pair_request(clean_name(data.get("name")) or "Neznáme zariadenie")
         elif kind == "transfer_done" and data.get("state") == "done":
             self.on_transfer_done()
+        elif kind == "note":
+            text, name = clean_text(data.get("text")), clean_name(data.get("name")) or "Neznáme zariadenie"
+            if not text:
+                return
+            self.notes.add(name, text)
+            self.on_note(name)
+        elif kind == "paired" and self._qr and self._qr["state"] == "shown":
+            self.qr_stop()
+            self._qr = {"state": "paired", "name": clean_name(data.get("name")) or "Zariadenie"}
+        elif kind == "unpaired" and str(data.get("fp")) in self.cfg.last_folder:
+            self.remember(str(data.get("fp")), None)
         self.on_change()
 
     def _adopt_look(self, look: dict):
@@ -734,6 +888,7 @@ class Controller:
             self._fast_error = None
         self._fast_sig = self._fast_shares = None
         self._fast_retry = 0.0
+        self._qr = None
 
     # -- fast mode
     @property
@@ -812,6 +967,45 @@ class Controller:
         self.node.pair(str(addr), port)
         return None
 
+    def qr_start(self) -> dict:
+        """Ukáže kód na prepojenie. Tajomstvo z neho ide do okna len ako obrázok, nikam sa nezapisuje."""
+        r = self.node.qr_start()
+        left = max(1, min(120, int(r["left"])))
+        try:
+            svg = qr_svg(r["text"])
+        except Exception:
+            self.node.qr_stop()
+            raise
+        self._qr = {"state": "shown", "until": time.monotonic() + left}
+        return {"svg": svg, "left": left}
+
+    def qr_stop(self) -> None:
+        shown, self._qr = self._qr, None
+        if shown and shown["state"] == "shown" and self.node:
+            self.node.qr_stop()
+
+    def _qr_state(self) -> dict | None:
+        q = self._qr
+        if not q or q["state"] == "paired":
+            return q
+        now = time.monotonic()
+        if not self.fast_running or now >= q["until"]:
+            return None
+        live = getattr(self.node, "qr_live", None)
+        if live and not live():
+            # Kód sa použil. Prepojenie sa ohlási chvíľu potom; ak nie, dôkaz bol zlý a kód je mŕtvy.
+            if now - q.setdefault("used", now) > self.QR_GRACE:
+                return {"state": "dead"}
+        return {"state": "shown"}
+
+    def remember(self, fp: str, folder: str | None) -> None:
+        with self._lock:
+            if folder:
+                self.cfg.last_folder[fp] = folder
+            else:
+                self.cfg.last_folder.pop(fp, None)
+            self.cfg.save()
+
     def set_look(self, key: str, value) -> None:
         def upd(c):
             setattr(c, key, value)
@@ -868,7 +1062,11 @@ class Controller:
             "paired": quick["paired"], "nearby": quick["nearby"], "pairing": quick["pairing"],
             "transfers": quick["transfers"],
             "fast": {"running": self.fast_running, "error": self._fast_error,
-                     "address": f"{tnet.ip}:{cfg.fast_port}" if tnet and self.fast_running else None},
+                     "address": f"{tnet.ip}:{cfg.fast_port}" if tnet and self.fast_running else None,
+                     "qr": self.fast_running and hasattr(self.node, "qr_start")},
+            "qr": self._qr_state(), "notes": self.notes.brief(), "parcel": self.parcels.brief(self.parcels.offered),
+            "last_folder": cfg.last_folder, "send_to": cfg.send_to_on, "update_notice": cfg.update_notice,
+            "update": cfg.update_latest if cfg.update_notice and update.newer(cfg.update_latest, VERSION) else None,
             "discover": cfg.discover, "ftp": cfg.ftp, "ftp_plain": cfg.ftp_plain, "ftp_error": self.srv.error if cfg.ftp else None,
             "version": VERSION, "device_name": cfg.device_name, "share_look": cfg.share_look,
             "activity": activity.list(),
@@ -903,6 +1101,117 @@ def set_autostart(on: bool) -> None:
                 winreg.DeleteValue(k, APP_NAME)
             except FileNotFoundError:
                 pass
+
+
+# --------------------------------------------------------------------------- Prieskumník: Poslať do
+def send_to_dir() -> Path:
+    """Priečinok s ponukou Poslať do. Appka s vlastným WIFISHARE_HOME (testy) sa skutočného nedotkne."""
+    own = os.environ.get("WIFISHARE_SENDTO")
+    if own or os.environ.get("WIFISHARE_HOME"):
+        return Path(own) if own else HOME / "SendTo"
+    path, sendto = ctypes.c_wchar_p(), uuid.UUID("8983036c-27c0-404b-8f08-102d10dcfd74").bytes_le
+    if ctypes.windll.shell32.SHGetKnownFolderPath(sendto, 0, None, ctypes.byref(path)) == 0 and path.value:
+        found = path.value
+        ctypes.windll.ole32.CoTaskMemFree(path)
+        return Path(found)
+    return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "SendTo"
+
+
+def _shortcut(link: Path, target: str, args: str, icon_path: str) -> None:
+    """Odkaz .lnk cez IShellLinkW; čísla sú poradie funkcií v rozhraní."""
+    ole32 = ctypes.WinDLL("ole32")
+    guid = lambda s: uuid.UUID(s).bytes_le
+    def call(obj, index, types, *values):
+        hr = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(
+            ctypes.cast(ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))[index])(obj, *values)
+        if index != 2 and hr < 0:
+            raise OSError(f"Odkaz sa nedá vytvoriť: 0x{hr & 0xffffffff:08x}")
+    text, ready = ctypes.c_wchar_p, ole32.CoInitialize(None) in (0, 1)
+    shell, file = ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        hr = ole32.CoCreateInstance(guid("00021401-0000-0000-c000-000000000046"), None, 1,
+                                    guid("000214f9-0000-0000-c000-000000000046"), ctypes.byref(shell))
+        if hr:
+            raise OSError(f"Odkaz sa nedá vytvoriť: 0x{hr & 0xffffffff:08x}")
+        call(shell, 20, [text], target)
+        call(shell, 11, [text], args)
+        call(shell, 17, [text, ctypes.c_int], icon_path, 0)
+        call(shell, 0, [ctypes.c_char_p, ctypes.c_void_p], guid("0000010b-0000-0000-c000-000000000046"), ctypes.byref(file))
+        call(file, 6, [text, ctypes.c_int], str(link), 1)
+    finally:
+        for obj in (file, shell):
+            if obj:
+                call(obj, 2, [])
+        if ready:
+            ole32.CoUninitialize()
+
+
+def set_send_to(on: bool, folder: Path | None = None) -> None:
+    link = (Path(folder) if folder else send_to_dir()) / f"{APP_TITLE}.lnk"
+    if not on:
+        link.unlink(missing_ok=True)
+        return
+    icon_path = str(Path(__file__).resolve().parent / "ui" / "icon.ico")
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if PACKAGED:
+        _shortcut(link, sys.executable, "--send", sys.executable)
+    else:
+        pyw = Path(sys.executable).with_name("pythonw.exe")
+        _shortcut(link, str(pyw if pyw.exists() else sys.executable), f'"{Path(__file__).with_name("app.py").resolve()}" --send', icon_path)
+
+
+# --------------------------------------------------------------------------- schránka
+def _clipboard():
+    """Funkcie schránky so správnymi typmi a neviditeľné okno, bez ktorého Windows zápis nedovolí."""
+    u, k, p, n = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), ctypes.c_void_p, ctypes.c_uint
+    for lib, name, res, args in (
+            (u, "CreateWindowExW", p, [n, ctypes.c_wchar_p, ctypes.c_wchar_p, n, *[ctypes.c_int] * 4, p, p, p, p]),
+            (u, "DestroyWindow", n, [p]), (u, "OpenClipboard", n, [p]), (u, "GetClipboardData", p, [n]), (u, "SetClipboardData", p, [n, p]),
+            (k, "GlobalAlloc", p, [n, ctypes.c_size_t]), (k, "GlobalLock", p, [p]), (k, "GlobalUnlock", n, [p]),
+            (k, "GlobalSize", ctypes.c_size_t, [p]), (k, "GlobalFree", p, [p])):
+        fn = getattr(lib, name)
+        fn.restype, fn.argtypes = res, args
+    hwnd = u.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+    for _ in range(20):                         # schránku môže práve držať iný program
+        if u.OpenClipboard(hwnd):
+            return u, k, hwnd
+        time.sleep(.02)
+    u.DestroyWindow(hwnd)
+    raise OSError("schránka je obsadená")
+
+
+def clipboard_get(limit: int = NOTE_MAX) -> str:
+    """Text zo schránky, najviac limit + 1 znakov, aby sa dalo spoznať, že je dlhší."""
+    u, k, hwnd = _clipboard()
+    try:
+        handle = u.GetClipboardData(13)         # CF_UNICODETEXT
+        data = k.GlobalLock(handle) if handle else None
+        if not data:
+            return ""
+        try:
+            raw = ctypes.string_at(data, min(k.GlobalSize(handle), 2 * limit + 2))
+        finally:
+            k.GlobalUnlock(handle)
+        return raw.decode("utf-16-le", "ignore").split("\0")[0]
+    finally:
+        u.CloseClipboard()
+        u.DestroyWindow(hwnd)
+
+
+def clipboard_set(text: str) -> None:
+    raw = (text.replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le", "replace")
+    u, k, hwnd = _clipboard()
+    try:
+        u.EmptyClipboard()
+        handle = k.GlobalAlloc(2, len(raw))     # GMEM_MOVEABLE
+        ctypes.memmove(k.GlobalLock(handle), raw, len(raw))
+        k.GlobalUnlock(handle)
+        if not u.SetClipboardData(13, handle):  # po úspechu pamäť patrí Windows
+            k.GlobalFree(handle)
+            raise OSError("schránka sa nedá zapísať")
+    finally:
+        u.CloseClipboard()
+        u.DestroyWindow(hwnd)
 
 
 # --------------------------------------------------------------------------- firewall

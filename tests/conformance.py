@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -973,7 +974,7 @@ def _(t):
     broken_put(t, d, "x/v", b"a" * 1000, 400)
     part = t.disk(d) / "x" / rp.partial_name(t.home.fp, d + "/x/v", 1000, T0)
     until(lambda: part.exists() and part.stat().st_size == 400, 3, f"súbor {part.name}, je tam "
-          f"{[p.name for p in part.parent.iterdir()]}")
+          f"{[p.name for p in part.parent.glob('*')]}")     # priečinok ešte nemusí byť
     time.sleep(0.3)
     part.write_bytes(b"z" * 1001)
     with t.client() as c:
@@ -1329,6 +1330,256 @@ def _(t):
         n.delete(p.fp, "Fotky/b")
         assert n.list(p.fp, "Fotky") == []
         code_of(lambda: n.list(p.fp, "Fotky/nie"), "notfound")
+
+
+# --- 11. Voliteľné schopnosti ---------------------------------------------------------------------------
+
+def png(w, h, idat=None, depth=8, color=2):
+    """Obrázok bez Pillow: farebný prechod, alebo hocijaké (aj zlé) dáta."""
+    if idat is None:
+        idat = zlib.compress(b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 90)) for y in range(h)))
+
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, color, 0, 0, 0)) + part(b"IDAT", idat) + part(b"IEND", b"")
+
+
+def able(c, op):
+    if op not in (c.info.get("can") or ()):
+        raise Skip(f"zariadenie neohlasuje {op}")
+
+
+def record(t, fp):
+    return next(p for p in t.node.paired() if p["fp"] == fp)
+
+
+def events(t, kind, fp):
+    return [d for k, d in t.node.rpc("@events") if k == kind and d.get("fp") == fp]
+
+
+@rule("11", "hello má can, neznáme schopnosti a zlé typy nevadia")
+def _(t):
+    with t.anon() as a, t.client() as b:
+        for c in (a, b):
+            assert isinstance(c.info.get("can"), list) and all(isinstance(x, str) for x in c.info["can"]), c.info
+        note = ", ".join(b.info["can"])
+    for can, want in ((["find", "budúce", 5, None, ["note"], "note", "note"], {"note", "find"}), (5, set()), ("note", set()),
+                      ({"note": 1}, set()), ([], set()), (None, set())):
+        with t.client(hello=False) as c:
+            assert c.ask({"op": "hello", "v": 1, "name": "x", "kind": "windows", "can": can})["paired"] is True, can
+            assert c.list("")
+        if t.node:
+            got = record(t, t.home.fp)["can"]
+            assert set(got) == want and len(got) == len(want), (can, got)
+    t.client().close()
+    assert not t.node or set(record(t, t.home.fp)["can"]) == set(rp.CAN)
+    return note
+
+
+@rule("11", "note: ok a udalosť s očisteným textom; prázdne, dlhé a zlé typy sú badrequest")
+def _(t):
+    with t.client() as c:
+        able(c, "note")
+        good = {"https://example.com": None, "a\r\n\tb\0\x1b\x7f\x85c": "a\n\tbc", "ž" * 32768: None}
+        for text in good:
+            assert c.ask({"op": "note", "text": text}) == {"ok": True}
+        for text in ("", "\0\r\x1b", "ž" * 32768 + "a", "x" * 65537, None, 5, ["a"], {"a": 1}):
+            code_of(lambda: c.ask({"op": "note", "text": text}), "badrequest")
+        code_of(lambda: c.ask({"op": "note"}), "badrequest")
+        data = b'{"op":"note","text":"\\ud800"}'
+        c.c.raw(struct.pack(">cI", b"J", len(data)) + data)
+        code_of(c.answer, "badrequest")
+        assert c.list("")
+    if t.node:
+        got = events(t, "note", t.home.fp)
+        assert [d["text"] for d in got] == [v or k for k, v in good.items()] and all(d["name"] for d in got), [d["text"][:20] for d in got]
+
+
+@rule("11", "thumb: JPEG do max, zachová pomer strán, nezväčšuje, súbor nezmení")
+def _(t):
+    d = t.dir("full", "nahlad")
+    with t.client() as c:
+        able(c, "thumb")
+        wide = png(900, 300)
+        c.put(d, [("a.png", wide, T0), ("maly.png", png(40, 20), T0)])
+        for longest in (64, 256, 512):
+            data = c.thumb(d + "/a.png", longest)
+            w, h = rp.jpeg_size(data)
+            assert w <= longest and w > longest // 2 and abs(w / h - 3) < 0.2 and len(data) <= rp.MAX_THUMB, (longest, w, h)
+        assert max(rp.jpeg_size(c.thumb(d + "/maly.png"))) <= 256
+        assert c.get([{"path": d + "/a.png", "offset": 0, "size": len(wide), "mtime": T0}])[0][1] == wide
+
+
+@rule("11", "thumb: nie obrázok, poškodený, priečinok a chýbajúci je notfound, zlé max badrequest")
+def _(t):
+    d = t.dir("full", "nenahlad")
+    with t.client() as c:
+        able(c, "thumb")
+        c.put(d, [("a.jpg", b"toto nie je obrazok" * 50, T0), ("nula.jpg", b"", T0), ("zly.png", png(50, 50, b"smeti"), T0),
+                  ("hlava.jpg", b"\xff\xd8\xff\xe0" + b"\0" * 100, T0), ("ok.png", png(30, 30), T0)])
+        for path in ("/a.jpg", "/nula.jpg", "/zly.png", "/hlava.jpg", "/nie.jpg", ""):
+            code_of(lambda: c.thumb(d + path), "notfound")
+        for path in ("", t.share("full"), "Také zdieľanie nie je/a.jpg"):
+            code_of(lambda: c.thumb(path), "notfound", "badpath")
+        for v in (63, 513, 0, -1, "256", None, 1.5, True, [256]):
+            code_of(lambda: c.ask({"op": "thumb", "path": d + "/ok.png", "max": v}), "badrequest")
+        code_of(lambda: c.ask({"op": "thumb", "max": 256}), "badrequest", "badpath")
+        assert c.thumb(d + "/ok.png")
+
+
+@rule("11", "find: bez ohľadu na veľkosť písmen a diakritiku, iba vlastné meno, mená vzhľadom na path")
+def _(t):
+    d = t.dir("full", "hladaj")
+    with t.client() as c:
+        able(c, "find")
+        c.put(d, [(n, b"12", T0) for n in ("Tatry/leto.jpg", "x/TÁTRY 2026.jpg", "x/y/" + unicodedata.normalize("NFD", "tátry") + ".txt", "x/iné.txt")])
+        got, cut = c.find(d, "tatry")
+        assert not cut and {i["name"]: i["dir"] for i in got} == {
+            "Tatry": True, "x/TÁTRY 2026.jpg": False, "x/y/" + unicodedata.normalize("NFD", "tátry") + ".txt": False}, got
+        assert all(i["dir"] or (i["size"], i["mtime"]) == (2, T0) for i in got)
+        assert {i["name"] for i in c.find(d, "INE.")[0]} == {"x/iné.txt"}
+        assert [i["name"] for i in c.find(d + "/x", "tátry 2")[0]] == ["TÁTRY 2026.jpg"]
+        assert c.find(d, "*")[0] == c.find(d, ".*")[0] == c.find(d, "x/")[0] == c.find(d, "q" * 100)[0] == []
+        everywhere = {i["name"] for i in c.find("", "tatry 2026")[0]}
+        assert f"{d}/x/TÁTRY 2026.jpg" in everywhere, everywhere
+        for v in ("", "a" * 101, None, 5, ["a"]):
+            code_of(lambda: c.ask({"op": "find", "path": d, "text": v}), "badrequest")
+        code_of(lambda: c.find(d + "/nie", "a"), "notfound")
+        code_of(lambda: c.find("Také zdieľanie nie je", "a"), "notfound")
+        assert c.list("")
+
+
+@rule("11", "find skončí po 500 výsledkoch a povie cut")
+def _(t):
+    d = t.dir("full", "vela500")
+    with t.client() as c:
+        able(c, "find")
+        c.put(d, [(f"nález {i}", b"", T0) for i in range(620)])
+        got, cut = c.find(d, "nalez")
+        assert len(got) == 500 and cut, (len(got), cut)
+        got, cut = c.find(d, "nalez 61")
+        assert len(got) == 11 and not cut, (len(got), cut)
+
+
+@rule("11", "QR: prepojí bez číslic, uloží obe strany, udalosť paired, kód platí raz")
+def _(t):
+    t.need_node()
+    t.source()
+    h, other = Home(t.tmp / "qr"), Home(t.tmp / "qr2")
+    qr = t.node.qr_start()
+    assert qr["left"] == 120 and rp.parse_qr(qr["text"], ipaddress.ip_network("127.0.0.0/8"))[:3] == (t.addr, t.port, t.fp), qr
+    assert rp.pair_qr(qr["text"], h, name="Cez QR") == t.fp
+    assert not t.node.pairing() and record(t, h.fp)["name"] == "Cez QR" and set(record(t, h.fp)["can"]) == set(rp.CAN)
+    assert [d["name"] for d in events(t, "paired", h.fp)] == ["Cez QR"]
+    with Client(t.addr, t.port, h, t.fp) as c:
+        assert c.info["paired"] is True
+    code_of(lambda: rp.pair_qr(qr["text"], other, source="127.0.0.241"), "rejected")
+    assert t.node.qr_start()["text"] != qr["text"]
+    t.node.qr_stop()
+    t.node.unpair(h.fp)
+
+
+@rule("11", "QR: bez kódu na obrazovke, po qr_stop a po čase je rejected; potom číslice fungujú")
+def _(t):
+    t.need_node()
+    t.source()
+    h = Home(t.tmp / "qr3")
+    old = t.node.qr_start()["text"]
+    t.node.qr_stop()
+    code_of(lambda: rp.pair_qr(old, h, source="127.0.0.242"), "rejected")
+    t.node.rpc("@set", "QR_TIME", 0.4)
+    old = t.node.qr_start()["text"]
+    t.node.rpc("@set", "QR_TIME", 120.0)
+    time.sleep(0.6)
+    code_of(lambda: rp.pair_qr(old, h, source="127.0.0.243"), "rejected")
+    first = t.node.qr_start()["text"]
+    second = t.node.qr_start()["text"]
+    assert first != second
+    assert rp.pair_qr(second, h) == t.fp
+    t.node.unpair(h.fp)
+    assert t.pair_in(h) == t.fp
+    t.node.unpair(h.fp)
+
+
+@rule("11", "uzol ako klient: note, find, thumb a čo si o partnerovi pamätá")
+def _(t):
+    with Partner(t, "navyse") as p:
+        got, picture = [], b"\xff\xd8\xff\xe0" + bytes(200_000)
+        p.srv.event = lambda k, d: got.append((k, d))
+        p.srv.thumbs = lambda path, longest: picture if path.endswith("a.jpg") else None
+        p.write("Leto/Žltý kôň.txt", b"abc")
+        p.write("a.jpg", b"x")
+        assert t.node.note(p.fp, "ahoj\0\n") is None
+        assert [(k, d["text"]) for k, d in got] == [("note", "ahoj\n")]
+        assert t.node.find(p.fp, "Fotky", "zlty KON") == {"items": [{"name": "Leto/Žltý kôň.txt", "dir": False, "size": 3, "mtime": T0}], "cut": False}
+        assert t.node.find(p.fp, "", "leto")["items"] == [{"name": "Fotky/Leto", "dir": True}]
+        assert set(record(t, p.fp)["can"]) == set(rp.CAN)
+        if t.kind == "fast":                        # referenčný uzol vracia bytes, tie cez JSON neprejdú inak
+            assert t.node.thumb(p.fp, "Fotky/a.jpg") == str(picture)
+        for bad in ("", "\0", "x" * 65537):
+            code_of(lambda: t.node.note(p.fp, bad), "badrequest")
+        for bad in ("", "x" * 101):
+            code_of(lambda: t.node.find(p.fp, "Fotky", bad), "badrequest")
+        code_of(lambda: t.node.thumb(p.fp, "Fotky/nie.jpg"), "notfound")
+
+
+@rule("11", "uzol starému zariadeniu nič z toho nepošle: unsupported")
+def _(t):
+    with Partner(t, "stary") as p:
+        ops = []
+        for c in list(p.srv.live):
+            c.close()
+        for op in ("note", "find", "thumb"):
+            setattr(p.srv, f"op_{op}", lambda c, q, op=op: ops.append(op))
+        p.srv.can, p.srv.thumbs = None, lambda *a: ops.append("thumb")
+        code_of(lambda: t.node.note(p.fp, "ahoj"), "unsupported")
+        code_of(lambda: t.node.find(p.fp, "Fotky", "a"), "unsupported")
+        code_of(lambda: t.node.thumb(p.fp, "Fotky/a.jpg"), "unsupported")
+        assert not ops and record(t, p.fp)["can"] == [], (ops, record(t, p.fp))
+        assert t.node.list(p.fp, "")[0]["name"] == "Fotky"
+
+
+@rule("11", "staré zariadenie bez can sa číslicami prepojí a pracuje ďalej")
+def _(t):
+    t.need_node()
+    h = Home(t.tmp / "stary-klient")
+
+    def decide(n, k, code):
+        t.compare()
+        t.node.answer(True)
+        return decided(True)
+    with t.anon(h, source=t.source(), can=None) as c:
+        assert c.pair(decide) == t.fp
+    with Client(t.addr, t.port, h, t.fp, can=None) as c:
+        assert c.list("") and record(t, h.fp)["can"] == []
+    t.node.unpair(h.fp)
+
+
+@rule("11", "note: viac než 20 za minútu z jedného zariadenia je busy, iné zariadenie môže")
+def _(t):
+    h = t.home
+    if t.node:
+        t.source()
+        h = Home(t.tmp / "ukecany")
+        rp.pair_qr(t.node.qr_start()["text"], h)
+    n = 0
+    with Client(t.addr, t.port, h, t.fp) as c:
+        able(c, "note")
+        for i in range(21):
+            try:
+                c.note(f"správa {i}")
+                n += 1
+            except PeerError as exc:
+                assert exc.code == "busy", exc.code
+                break
+        else:
+            raise AssertionError("prijal 21 správ")
+        assert c.list("")
+        if t.node:
+            assert n == 20, n
+            t.client().note("iné zariadenie")
+            assert len(events(t, "note", h.fp)) == 20
+            t.node.unpair(h.fp)
 
 
 # --- Časové limity ------------------------------------------------------------------------------------

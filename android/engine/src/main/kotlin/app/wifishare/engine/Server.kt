@@ -1,11 +1,21 @@
 package app.wifishare.engine
 
+import java.io.EOFException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+
+/** Je [a] v tej istej sieti ako [ip]? Pri 127.0.0.1 len ten istý počítač, kvôli testom. */
+internal fun sameNet(ip: InetAddress, prefix: Int, a: InetAddress): Boolean {
+    if (ip.isLoopbackAddress) return a.isLoopbackAddress
+    val x = a.address
+    val y = ip.address
+    if (x.size != y.size) return false
+    return (0 until prefix).all { x[it / 8].toInt() shr (7 - it % 8) and 1 == y[it / 8].toInt() shr (7 - it % 8) and 1 }
+}
 
 /** Obsluha prichádzajúcich spojení (časti 4 až 8). */
 class Server(private val node: Node, private val ip: InetAddress, private val prefix: Int) {
@@ -29,6 +39,9 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
     private val ctx = node.tls.server { node.isPaired(it) }
     @Volatile private var alive = true
     val port: Int get() = socket.localPort
+    val net get() = ip to prefix
+    private val notes = HashMap<String, ArrayDeque<Long>>()
+    private val thumbing = HashMap<String, Int>()
 
     fun start(port: Int) {
         socket.reuseAddress = !Paths.windows
@@ -61,20 +74,12 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
         m.rate
     }
 
-    private fun allowed(a: InetAddress): Boolean {
-        if (ip.isLoopbackAddress) return a.isLoopbackAddress
-        val x = a.address
-        val y = ip.address
-        if (x.size != y.size) return false
-        return (0 until prefix).all { x[it / 8].toInt() shr (7 - it % 8) and 1 == y[it / 8].toInt() shr (7 - it % 8) and 1 }
-    }
-
     private fun accept() {
         while (alive) {
             val s = try { socket.accept() } catch (_: IOException) { if (alive) { Thread.sleep(50); continue } else return }
             val c = Conn(s, node.dog)
             val here = c.addr
-            if (!allowed(s.inetAddress) || peers.size >= 32 || peers.count { it.c.addr == here } >= 8) { shut(s); continue }
+            if (!sameNet(ip, prefix, s.inetAddress) || peers.size >= 32 || peers.count { it.c.addr == here } >= 8) { shut(s); continue }
             val p = Peer(c)
             peers.add(p)
             node.run {
@@ -116,7 +121,7 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
                 name = Paths.cleanName(req.text("name"))
                 kind = kindOf(req.text("kind"))
                 port = portOf(req)
-                val o = linkedMapOf<String, Any?>("v" to 1, "name" to node.name, "kind" to node.kind, "paired" to (fp != null), "port" to this.port)
+                val o = linkedMapOf<String, Any?>("v" to 1, "name" to node.name, "kind" to node.kind, "paired" to (fp != null), "port" to this.port, "can" to node.abilities)
                 if (fp != null) {
                     if (node.shareLook) o["look"] = node.look.json()
                     if (!greeted && peers.none { it !== p && it.fp == fp }) node.emit(Event.Activity("login", name, null))
@@ -157,6 +162,14 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
                         io { if (sh.id == to.id) sh.fs.rename(path, target) else moveAcross(sh.fs, path, to.fs, target) }
                         c.send("ok" to true)
                     }
+                    "note" -> {
+                        val text = Extras.note(req.text("text")) ?: throw FastError("badrequest")
+                        if (!noteFits(fp)) throw FastError("busy")
+                        node.emit(Event.Note(fp, name, text))
+                        c.send("ok" to true)
+                    }
+                    "thumb" -> thumb(c, fp, req)
+                    "find" -> find(c, req)
                     "look" -> c.send("look" to node.offerLook(req.child("look")))
                     "unpair" -> {
                         c.send("ok" to true)
@@ -197,7 +210,7 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
                 else -> mapOf("name" to name, "dir" to false, "size" to e.size, "mtime" to e.mtime)
             })
         }
-        fun end() = c.send("items" to items, "more" to false)
+        fun end(cut: Boolean = false) = c.send(mapOf("items" to items, "more" to false) + (if (cut) mapOf("cut" to true) else emptyMap()))
     }
 
     private fun list(c: Conn, req: Obj) {
@@ -231,6 +244,82 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
             if (e.dir) walk(sh.fs, path, "", io { sh.fs.list(path, links = false) }) else pages.add(e)
         }
         pages.end()
+    }
+
+    /** Najviac 20 správ za minútu od jedného zariadenia, bez ohľadu na počet spojení. */
+    private fun noteFits(fp: String): Boolean = synchronized(notes) {
+        val times = notes.getOrPut(fp) { ArrayDeque() }
+        val now = nowMs()
+        while (times.isNotEmpty() && now - times.first() >= 60_000) times.removeFirst()
+        (times.size < Extras.NOTES_PER_MINUTE).also { if (it) times.addLast(now) }
+    }
+
+    private fun thumb(c: Conn, fp: String, req: Obj) {
+        val make = node.thumbs ?: throw FastError("badrequest")
+        val max = req.long("max")?.takeIf { it in Extras.thumbSide } ?: throw FastError("badrequest")
+        if (req.text("path") == "") throw FastError("notfound")
+        val (sh, path) = place(req.text("path"), Mode.READ)
+        // Rozbaľovanie fotky stojí veľa pamäti, preto len dve naraz pre jedno zariadenie.
+        if (!synchronized(thumbing) { val n = thumbing[fp] ?: 0; (n < 2).also { if (it) thumbing[fp] = n + 1 } }) throw FastError("busy")
+        val jpeg = try {
+            val e = io { sh.fs.stat(path) }
+            if (e == null || e.dir || e.size > Extras.THUMB_SOURCE) throw FastError("notfound")
+            try { make(sh.fs, path, max.toInt()) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+        } finally { synchronized(thumbing) { val n = thumbing[fp]!! - 1; if (n == 0) thumbing.remove(fp) else thumbing[fp] = n } }
+        if (jpeg == null || jpeg.size > Extras.THUMB_BYTES || !Extras.isJpeg(jpeg)) throw FastError("notfound")
+        c.send("size" to jpeg.size)
+        var at = 0
+        while (at < jpeg.size) at += c.sendData { b, off, most -> minOf(most, jpeg.size - at).also { jpeg.copyInto(b, off, at, at + it) } }
+        c.send("done" to true)
+    }
+
+    private class Place(val share: Share, val path: List<String>, val prefix: String)
+    private class Hit(val share: Share, val entry: Entry, val name: String, val mode: Mode? = null)
+
+    /** Do šírky, aby sa pri obmedzení našlo najprv to, čo je plytko. Každý priečinok sa vypíše raz, na telefóne je to pomalé. */
+    private fun find(c: Conn, req: Obj) {
+        val text = Extras.wanted(req.text("text")) ?: throw FastError("badrequest")
+        fun fits(name: String) = text.isNotEmpty() && text in Extras.fold(name)
+        fun there(s: Share) = node.shares.any { it.id == s.id && it.name == s.name }
+        val end = nowMs() + node.findMs
+        val hits = ArrayList<Hit>()
+        val queue = ArrayDeque<Place>()
+        var only: Share? = null
+        if (req.text("path") == "") for (sh in node.shares) {
+            if (fits(sh.name)) hits.add(Hit(sh, Entry(sh.name, true, 0, 0), sh.name, sh.mode))
+            queue.add(Place(sh, emptyList(), sh.name + "/"))
+        } else {
+            val (sh, path) = place(req.text("path"), Mode.READ)
+            val e = io { sh.fs.stat(path) } ?: throw FastError("notfound")
+            only = sh
+            if (e.dir) queue.add(Place(sh, path, "")) else if (fits(e.name)) hits.add(Hit(sh, e, e.name))
+        }
+        var first = only != null
+        var checked = nowMs()
+        var cut = false
+        while (queue.isNotEmpty() && !cut) {
+            val now = nowMs()
+            if (now >= end) { cut = true; break }
+            if (now - checked > 200) { checked = now; if (c.gone()) throw EOFException() }
+            val d = queue.removeFirst()
+            if (!there(d.share)) continue
+            val inner = try { d.share.fs.list(d.path, links = false) } catch (e: Exception) {
+                if (e !is IOException && e !is FastError && e !is SecurityException) throw e
+                if (first) throw e as? FastError ?: FastError("io")
+                continue
+            }
+            first = false
+            for (e in inner) {
+                if (!Paths.okPart(e.name) || d.path.size >= 62) continue
+                if (fits(e.name)) hits.add(Hit(d.share, e, d.prefix + e.name))
+                if (hits.size >= Extras.FOUND) { cut = true; break }
+                if (e.dir) queue.add(Place(d.share, d.path + e.name, d.prefix + e.name + "/"))
+            }
+        }
+        if (only != null && !there(only)) throw FastError("notfound")      // zdieľanie medzitým skončilo, nič z neho už nesmie von
+        val pages = Pages(c)
+        for (h in hits) if (there(h.share)) pages.add(h.entry, h.name, h.mode)
+        pages.end(cut)
     }
 
     /** Presun medzi dvoma priečinkami: skopíruje a až potom zmaže zdroj. Odkazy ostanú na mieste. */

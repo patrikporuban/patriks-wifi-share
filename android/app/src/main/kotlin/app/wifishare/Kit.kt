@@ -129,7 +129,7 @@ fun Choice(text: String, on: Boolean, color: Color, pick: () -> Unit) {
 }
 
 @Composable
-fun Field(value: String, label: String, modifier: Modifier = Modifier, hint: String = "", max: Int = 60, number: Boolean = false, live: Boolean = false, done: (String) -> Unit) {
+fun Field(value: String, label: String, modifier: Modifier = Modifier, hint: String = "", max: Int = 60, number: Boolean = false, live: Boolean = false, search: (() -> Unit)? = null, done: (String) -> Unit) {
     val t = th
     var text by remember(value) { mutableStateOf(value) }
     val focus = LocalFocusManager.current
@@ -139,8 +139,8 @@ fun Field(value: String, label: String, modifier: Modifier = Modifier, hint: Str
         modifier.fillMaxWidth().heightIn(min = 48.dp).background(t.well, RoundedCornerShape(8.dp))
             .onFocusLost({ had }, { had = it }, finish).semantics { contentDescription = label },
         singleLine = true, textStyle = TextStyle(color = t.text, fontSize = 16.sp), cursorBrush = SolidColor(t.link),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        keyboardOptions = KeyboardOptions(imeAction = if (search != null) ImeAction.Search else ImeAction.Done, keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }, onSearch = { focus.clearFocus(); search?.invoke() }),
         decorationBox = { inner -> Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), Alignment.CenterStart) { if (text.isEmpty()) T(hint, color = t.soft.copy(alpha = .7f)); inner() } })
 }
 
@@ -313,6 +313,7 @@ fun why(code: String?): String = when (code) {
     "closed" -> "Spojenie sa prerušilo"
     "nospace" -> "Nie je dosť miesta"
     "changed" -> "Súbor sa medzitým zmenil"
+    "unsupported" -> "Druhé zariadenie to ešte nevie. Aktualizuj na ňom $APP."
     "badrequest" -> "Zariadenia si nerozumejú. Aktualizuj $APP na oboch."
     else -> "Čítanie alebo zápis zlyhal"
 }

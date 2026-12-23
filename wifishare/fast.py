@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import ctypes
 import errno
+import functools
 import hashlib
+import hmac
+import io
 import ipaddress
 import itertools
 import json
@@ -44,6 +48,7 @@ THEMES = ("royal", "midnight", "lagoon", "forest", "dusk", "graphite")
 BACKGROUNDS = ("none", "dots", "waves", "veil")
 CODES = ("unpaired", "denied", "notfound", "exists", "badpath", "badrequest", "busy", "rejected", "timeout", "io",
          "nospace", "changed")
+CAN = ("note", "thumb", "find", "qr")   # čo vieme navyše; druhej strane to povie hello
 
 JSON, DATA = 0x4A, 0x44
 SLICE = 0.2                         # s; po tomto čase si čakajúce vlákno všimne, že má skončiť
@@ -51,10 +56,13 @@ MAX_FRAME = 1 << 20
 CHUNK = 256 * 1024
 MAX_ITEMS, MAX_FILES, MAX_TOTAL = 500, 1000, 200_000
 MAX_INT = 2 ** 63 - 1
+MAX_NOTE, MAX_TEXT, MAX_FOUND = 65536, 100, 500
+THUMB_BYTES, THUMB_FILE, THUMB_PIXELS = 256 * 1024, 100 << 20, 100_000_000
 
 
 class FastError(Exception):
-    """Kód z protokolu, k nim navyše „offline“ (nedá sa pripojiť) a „mismatch“ (na adrese je iné zariadenie)."""
+    """Kód z protokolu, k nim navyše „offline“ (nedá sa pripojiť), „mismatch“ (na adrese je iné zariadenie)
+    a „unsupported“ (druhé zariadenie to nevie)."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -87,6 +95,11 @@ def _seen_port(msg: dict) -> dict:
     return {"seen_port": port} if _is_int(port, 1, 65535) else {}
 
 
+def _abilities(value) -> list[str]:
+    """Zoznam `can` od druhej strany. Čo nepoznáme, vynechá."""
+    return [c for c in CAN if isinstance(value, list) and c in value]
+
+
 def shown_name(instance: str, txt: dict) -> str:
     """Meno z mDNS. Windows mená s diakritikou vracia malými písmenami, preto je pôvodné aj v TXT ako
     `n` (base64url z UTF-8). Je to len pomôcka na zobrazenie: iné meno než v zázname neplatí."""
@@ -113,6 +126,30 @@ def pair_code(fp_a: str, fp_b: str, na: bytes, nb: bytes) -> str:
     return f"{int.from_bytes(digest[:8]) % 1_000_000:06d}"
 
 
+def qr_proof(secret: bytes, fp_a: str, fp_b: str) -> str:
+    return hmac.digest(secret, b"wfs-qr" + bytes.fromhex(fp_a) + bytes.fromhex(fp_b), "sha256").hex()
+
+
+def note_text(text) -> str:
+    """Text správy bez riadiacich znakov; riadky a tabulátory ostanú."""
+    if isinstance(text, str):
+        text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+        try:
+            if 1 <= len(text.encode()) <= MAX_NOTE:
+                return text
+        except UnicodeEncodeError:              # osamelá polovica znaku sa v UTF-8 poslať nedá
+            pass
+    raise FastError("badrequest")
+
+
+def fold(text: str) -> str:
+    """Podoba na hľadanie: bez veľkých písmen a diakritiky."""
+    if text.isascii():
+        return text.lower()
+    text = unicodedata.normalize("NFD", unicodedata.normalize("NFD", text).casefold())
+    return "".join(c for c in text if unicodedata.category(c) != "Mn")
+
+
 def part_name(fp: str, target: str, size: int, mtime: int) -> str:
     return f".wfs-{hashlib.sha256(f'{fp}\n{target}\n{size}\n{mtime}'.encode()).hexdigest()[:16]}.part"
 
@@ -122,6 +159,7 @@ _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]')
 _RESERVED = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\..*)?", re.I | re.S)
 _PARTIAL = re.compile(r"\.wfs-.*\.part", re.I | re.S)
 _SURROGATE = 0x20000000             # značka „meno je odkaz inam“: symlink, junction, pripojený disk
+_CLOUD = 0x441000                   # OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS: obsah na disku nie je
 
 
 def good_part(part: str) -> bool:
@@ -333,6 +371,44 @@ def _remove(path: str, alive) -> None:
     (os.rmdir if folder else os.unlink)(path)
 
 
+# --------------------------------------------------------------------------- náhľady
+_HUGE = threading.Lock()            # rozbalený veľký obrázok má stovky MB, preto idú po jednom
+
+
+@functools.cache
+def _pillow():
+    """Pillow, alebo None. Načíta sa až pri prvom spojení a bez neho sa len neohlasujú náhľady."""
+    try:
+        from PIL import Image, ImageOps
+    except Exception:  # noqa: BLE001           (chýba, alebo sa nedá načítať jeho knižnica)
+        return None
+    Image.MAX_IMAGE_PIXELS = THUMB_PIXELS // 2  # Pillow odmietne obrázok od dvojnásobku, ešte pred rozbalením
+    return Image, ImageOps
+
+
+def make_thumb(file, longest: int) -> bytes:
+    """Malý JPEG z otvoreného súboru. Vyhodí čokoľvek, čo vyhodí Pillow, keď to obrázok nie je."""
+    Image, ImageOps = _pillow()
+    # Len bežné formáty: ostatné čítačky sú zbytočné riziko a EPS by dokonca spúšťal Ghostscript.
+    with Image.open(file, formats=("JPEG", "PNG", "WEBP", "GIF", "BMP")) as im, \
+            _HUGE if im.width * im.height > 16_000_000 else contextlib.nullcontext():
+        if im.mode in ("1", "P", "PA"):         # indexy farieb sa pri zmenšovaní nedajú spriemerovať
+            im = im.convert("RGBA")
+        im.thumbnail((longest, longest))
+        im = ImageOps.exif_transpose(im)
+        if im.mode.startswith("I;16"):
+            im = im.point(lambda v: v / 256)
+        im = im.convert("RGBA")
+        clean = Image.new("RGB", im.size, "white")      # nový obrázok, aby neprešli údaje o mieste a prístroji
+        clean.paste(im, mask=im.getchannel("A"))
+    for quality in (82, 65, 45, 25):
+        out = io.BytesIO()
+        clean.save(out, "JPEG", quality=quality)
+        if out.tell() <= THUMB_BYTES:
+            break
+    return out.getvalue()
+
+
 # --------------------------------------------------------------------------- spojenie
 class Wire:
     """Rámce nad TLS. Malé rámce sa zbierajú a odchádzajú jedným zápisom."""
@@ -351,6 +427,7 @@ class Wire:
         self.olen = 0
         self.heard = time.monotonic()
         self.fp: str | None = None
+        self.can: list[str] = []                # čo druhá strana ohlásila v hello
         self.aborted = False
 
     def _io(self, call, deadline: float) -> int:
@@ -459,6 +536,22 @@ class Wire:
         except (OSError, ValueError):
             pass
         return False
+
+    def gone(self) -> bool:
+        """Zavrela druhá strana spojenie? Pre dlhú prácu, počas ktorej sa nič neposiela. Čo prišlo, ostane."""
+        if self.aborted:
+            return True
+        if len(self.buf) - self.end < 16 * 1024:        # poslala ďalšie požiadavky, takže čaká
+            return False
+        try:
+            self.sock.settimeout(0)
+            n = self.sock.recv_into(self.view[self.end:])
+        except ssl.SSLWantReadError:
+            return False
+        except (OSError, ValueError):
+            return True
+        self.end += n
+        return not n
 
     # -- písanie
     def put(self, msg: dict | bytes) -> None:
@@ -601,6 +694,7 @@ class Session:
         self.fp: str | None = None
         self.anonymous = False
         self.name = self.kind = ""
+        self.can: list[str] = []
         self.where: dict = {"seen": ip}         # kam sa dá zavolať späť, keď mDNS nič neukáže
         self.file: str | None = None            # čo sa práve prenáša, pre okno
         self.share: str | None = None
@@ -663,7 +757,8 @@ class Session:
 
     def _serve(self) -> None:
         ops = {"list": self._list, "tree": self._tree, "get": self._get, "put": self._put, "mkdir": self._mkdir,
-               "delete": self._delete, "rename": self._rename, "look": self._look}
+               "delete": self._delete, "rename": self._rename, "look": self._look, "note": self._note,
+               "thumb": self._thumb, "find": self._search}
         greeted = False
         while True:
             msg = self.wire.read()
@@ -704,9 +799,10 @@ class Session:
         self.name = clean_name(msg.get("name")) or self.ip
         self.kind = msg["kind"] if msg.get("kind") in KINDS else ""
         self.where = {"seen": self.ip} | _seen_port(msg)
+        self.can = self.wire.can = _abilities(msg.get("can"))
         out = self.node._about() | {"paired": not self.anonymous}
         if not self.anonymous:
-            self.node._met(self.fp, self.name, self.kind, **self.where)
+            self.node._met(self.fp, self.name, self.kind, can=self.can, **self.where)
             if self.node.share_look:
                 out["look"] = self.node._own_look()
         self.wire.put(out)
@@ -731,7 +827,8 @@ class Session:
         return full, root.stat(full)
 
     # -- zoznamy
-    def _items(self, items) -> None:
+    def _items(self, items, end: bytes = b"") -> None:
+        """`end` je doplnok posledného rámca."""
         batch, size = [], 0
         for item in items:
             raw = json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode()
@@ -740,7 +837,7 @@ class Session:
                 batch, size = [], 0
             batch.append(raw)
             size += len(raw) + 1
-        self.wire.put(b'{"items":[' + b",".join(batch) + b'],"more":false}')
+        self.wire.put(b'{"items":[' + b",".join(batch) + b'],"more":false' + end + b"}")
 
     def _entries(self, root: Root, folder: str, links: bool):
         """(meno, je priečinok, vlastnosti) po abecede, bez toho, čo sa cez protokol nedá pomenovať."""
@@ -804,6 +901,103 @@ class Session:
                     if is_dir:
                         stack.append((folder.rstrip("\\") + "\\" + name, f"{prefix}{name}/", depth + 1))
         self._items(walk())
+
+    def _shared(self, root: Root) -> bool:
+        """Zdieľa sa to ešte? Zmena režimu čítaniu nevadí."""
+        now = self.node._roots.get(root.name)
+        return bool(now) and now.base == root.base
+
+    def _search(self, msg: dict) -> None:
+        text = msg.get("text")
+        if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
+            raise FastError("badrequest")
+        text, parts = fold(text), split_path(msg.get("path"))
+        found: list[tuple[Root, dict]] = []
+        queue: deque[tuple[Root, str, str, int]] = deque()
+        only = self._root(parts)
+        if only:
+            full, st = self._find(only, parts[1:], set())
+            if stat.S_ISDIR(st.st_mode):
+                queue.append((only, full, "", len(parts)))
+            elif text in fold(parts[-1]):       # súbor je sám sebe jedinou položkou, ako pri tree
+                found.append((only, self._item(parts[-1], False, st)))
+        for root in () if only else list(self.node._roots.values()):
+            try:
+                full, st = self._find(root, [], set())
+            except (OSError, FastError):        # odpojený disk
+                continue
+            if text in fold(root.name):
+                found.append((root, self._item(root.name, True, st)))
+            queue.append((root, full, f"{root.name}/", 1))
+        end, look = time.monotonic() + self.node.FIND_TIME, 0.0
+
+        def late() -> bool:
+            nonlocal look
+            now = time.monotonic()
+            if now >= look:                     # výsledky idú až na konci, takže koniec spojenia treba zisťovať
+                look = now + 0.25
+                if self.wire.gone() or not self.alive():
+                    raise Closed("koniec")
+            return now >= end
+        cut = False
+        while queue and not cut:                # po vrstvách: čo je plytko, je skôr a zmestí sa
+            root, folder, prefix, depth = queue.popleft()
+            cut = late()
+            if cut or depth == 64 or not self._shared(root):
+                continue
+            try:
+                for name, is_dir, st in self._entries(root, folder, False):
+                    if text in fold(name):
+                        found.append((root, self._item(prefix + name, is_dir, st)))
+                    if cut := len(found) >= MAX_FOUND or late():
+                        break
+                    if is_dir:
+                        queue.append((root, folder.rstrip("\\") + "\\" + name, f"{prefix}{name}/", depth + 1))
+            except OSError:                     # priečinok bez prístupu
+                continue
+        if only and not self._shared(only):
+            raise FastError("notfound")
+        self._items((item for root, item in found if self._shared(root)), b',"cut":true' if cut else b"")
+
+    # -- správy a náhľady
+    def _note(self, msg: dict) -> None:
+        text = note_text(msg.get("text"))
+        if not self.node._note_allowed(self.fp):
+            raise FastError("busy")
+        self.node._emit("note", {"fp": self.fp, "name": self.name, "text": text})
+        self.node._activity("note", f"{self.name}: prišiel text")      # obsah do záznamu nepatrí
+        self.wire.put({"ok": True})
+
+    def _thumb(self, msg: dict) -> None:
+        if not _pillow() or not _is_int(msg.get("max"), 64, 512):
+            raise FastError("badrequest")
+        parts = split_path(msg.get("path"))
+        root = self._root(parts)
+        if len(parts) < 2:
+            raise FastError("notfound")
+        if not self.node._thumb_begin(self.fp):
+            raise FastError("busy")
+        try:
+            full, st = self._find(root, parts[1:], set())
+            # Súbor, ktorý je len v cloude, by čítanie začalo sťahovať, a to pre celý prezeraný priečinok.
+            if not stat.S_ISREG(st.st_mode) or st.st_file_attributes & _CLOUD:
+                raise FastError("notfound")
+            with open(full, "rb") as file:
+                if os.fstat(file.fileno()).st_size > THUMB_FILE:
+                    raise FastError("notfound")
+                data = make_thumb(file, msg["max"])
+        except FastError:
+            raise
+        except Exception as e:  # noqa: BLE001  (poškodený obrázok vie v Pillow vyvolať hocičo)
+            log.debug("Náhľad: %s", type(e).__name__)
+            raise FastError("notfound") from None
+        finally:
+            self.node._thumb_end(self.fp)
+        if not self._shared(root) or len(data) > THUMB_BYTES:
+            raise FastError("notfound")
+        self.wire.put({"size": len(data)})
+        self.wire.send_file(io.BytesIO(data), len(data), lambda n: None)
+        self.wire.put({"done": True})
 
     # -- prenosy
     def _show(self, root: Root, name: str, direction: str, size: int, done: int) -> None:
@@ -1145,9 +1339,15 @@ class FastNode:
     STALE = 10.0                                # mlčiace spojenie, ktorému smie to isté zariadenie prevziať súbor
     RECENT = 4.0                                # prenos ešte chvíľu svieti, aby bolo vidno aj malé súbory
     ANSWER = 9.0                                # list, mkdir, delete, rename
+    SIDE = 20.0                                 # thumb, find; majú vlastné spojenia
+    FIND_TIME = 10.0                            # po tomto čase server pošle, čo našiel
+    NOTES, NOTE_SPAN = 20, 60.0                 # správy od jedného zariadenia za čas
+    THUMBS = 2                                  # náhľady naraz pre jedno zariadenie
+    QR_TIME = 120.0
     SILENCE = 30.0                              # prenos bez jediného bajtu
     KEEP = 60.0                                 # nečinné spojenie na prezeranie
-    WORKERS, SLOTS = 3, 6                       # spojenia na prenos a na zariadenie; server ich dovolí 8
+    WORKERS, SLOTS = 3, 5                       # spojenia na prenos a na zariadenie; server ich dovolí 8 a tri
+                                                # sú na prezeranie, náhľady a hľadanie
     BIG = 4 << 20
     BATCH, BATCH_BYTES = 200, 32 << 20
     WAITS = (0.3, 1, 2, 4, 8)                   # pauzy medzi pokusmi o nové spojenie
@@ -1189,6 +1389,9 @@ class FastNode:
         self._pair: Pairing | None = None
         self._pair_pause = 0.0
         self._pair_blocked: dict[str, float] = {}
+        self._qr: tuple[bytes, float] | None = None     # tajomstvo na obrazovke a dokedy platí
+        self._notes: dict[str, deque] = {}      # kedy prišli posledné správy
+        self._thumbs: dict[str, int] = {}       # koľko náhľadov sa práve robí
         self._warned: dict[str, float] = {}
         self._swept = 0.0
         self._paired = self._load()
@@ -1242,7 +1445,8 @@ class FastNode:
                     continue
                 out[d["fp"]] = {"fp": d["fp"], "cert": cert, "name": clean_name(d["name"]), "kind": str(d["kind"]),
                                 "paired_at": int(d["paired_at"]), "addr": d.get("addr"), "port": d.get("port"),
-                                "seen": d.get("seen"), "seen_port": None} | _seen_port({"port": d.get("seen_port")})
+                                "seen": d.get("seen"), "seen_port": None,
+                                "can": _abilities(d.get("can"))} | _seen_port({"port": d.get("seen_port")})
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError):
@@ -1271,7 +1475,7 @@ class FastNode:
         with self._lock:
             old = self._paired.get(fp, {})
             self._paired[fp] = {k: old.get(k) for k in ("addr", "port", "seen", "seen_port")} | {
-                "fp": fp, "cert": cert, "name": name, "kind": kind, "paired_at": int(time.time())} | where
+                "can": [], "fp": fp, "cert": cert, "name": name, "kind": kind, "paired_at": int(time.time())} | where
             self._save()
             self._server_ctx = self._server_context()
             self._contact[fp] = time.monotonic()
@@ -1299,13 +1503,13 @@ class FastNode:
             self._save()
             self._server_ctx = self._server_context()
             self._contact.pop(fp, None)
-            idle = self._controls.pop(fp, None)
+            idle = [self._controls.pop(k) for k in list(self._controls) if k.startswith(fp)]
             sessions = [s for s in self._sessions if s.fp == fp and s is not keep]
             wires = [w for w in self._wires if w.fp == fp]
         for x in sessions + wires:
             x.abort()
-        if idle:
-            self._hang_up(idle)
+        for wire in idle:
+            self._hang_up(wire)
         self._emit("unpaired", {"fp": fp, "name": r["name"], "kind": r["kind"]})
         return True
 
@@ -1341,7 +1545,8 @@ class FastNode:
             for fp, r in self._paired.items():
                 where = self._candidates(fp)
                 out.append({"fp": fp, "name": r["name"], "kind": r["kind"], "online": self._online(fp),
-                            "addr": where[0][0] if where else None, "paired_at": r["paired_at"]})
+                            "addr": where[0][0] if where else None, "paired_at": r["paired_at"],
+                            "can": list(r["can"])})
         return sorted(out, key=lambda d: d["name"].lower())
 
     def _online(self, fp: str) -> bool:
@@ -1442,6 +1647,7 @@ class FastNode:
                 self._controls.clear()
                 self._contact.clear()
                 pairing, self._pair = self._pair, None
+                self._qr = None                 # bola v ňom adresa, ktorá už platiť nemusí
                 transfers = list(self._transfers.values())
             if listener:
                 listener.close()
@@ -1639,6 +1845,26 @@ class FastNode:
             if self._writers.get(key) is owner:
                 del self._writers[key]
 
+    # -- správy a náhľady
+    def _note_allowed(self, fp: str) -> bool:
+        with self._lock:
+            now, times = time.monotonic(), self._notes.setdefault(fp, deque(maxlen=self.NOTES))
+            if len(times) == self.NOTES and now - times[0] < self.NOTE_SPAN:
+                return False
+            times.append(now)
+        return True
+
+    def _thumb_begin(self, fp: str) -> bool:
+        with self._lock:
+            n = self._thumbs.get(fp, 0)
+            if n < self.THUMBS:
+                self._thumbs[fp] = n + 1
+        return n < self.THUMBS
+
+    def _thumb_end(self, fp: str) -> None:
+        with self._lock:
+            self._thumbs[fp] -= 1
+
     # -- párovanie
     def pairing(self) -> dict | None:
         p = self._pair                          # cudzí pokus sa ukáže, až keď má kód; inak by okno otváral ktokoľvek
@@ -1733,7 +1959,7 @@ class FastNode:
             wire.send({"nonce": na.hex()})
             self._compare(p, wire, pair_code(self.fp, fp, na, nb))
             _linger(wire.sock, 1.0)             # druhá strana zavrie, až keď si nás zapíše
-            self._remember(fp, cert, p.name, p.kind, addr=addr, port=port)
+            self._remember(fp, cert, p.name, p.kind, can=info["can"], addr=addr, port=port)
             with self._lock:
                 if self._pair is p:
                     self._pair = None
@@ -1750,23 +1976,70 @@ class FastNode:
             if wire:
                 self._hang_up(wire)
 
+    def qr_start(self) -> dict:
+        """Nový kód na obrazovku. Predošlý tým prestane platiť."""
+        secret = secrets.token_bytes(16)
+        with self._lock:
+            if not self.running:
+                raise FastError("offline")
+            self._qr = secret, time.monotonic() + self.QR_TIME
+            return {"text": f"wfs:1:{self._ip}:{self.port}:{self.fp}:{secret.hex()}", "left": int(self.QR_TIME)}
+
+    def qr_stop(self) -> None:
+        with self._lock:
+            self._qr = None
+
+    def qr_live(self) -> bool:
+        """Či kód na obrazovke ešte platí. Použije sa raz, aj keď niekto pošle zlý dôkaz."""
+        with self._lock:
+            return bool(self._qr) and time.monotonic() < self._qr[1]
+
+    def _pair_waits(self, ip: str) -> bool:
+        return time.monotonic() < max(self._pair_pause, self._pair_blocked.get(ip, 0.0))
+
+    def _pair_fault(self, ip: str) -> None:
+        """Pod zámkom. Nevydarený pokus na chvíľu zastaví ďalšie, z tej istej adresy na dlhšie."""
+        now = time.monotonic()
+        self._pair_pause = now + self.PAIR_PAUSE
+        self._pair_blocked = {k: v for k, v in self._pair_blocked.items() if v > now}
+        self._pair_blocked[ip] = now + self.PAIR_BLOCK
+
+    def _pair_qr(self, session: Session, fp: str, cert: bytes, proof) -> None:
+        """Druhá strana odfotila kód z našej obrazovky. Tým potvrdili obaja, číslice sa neporovnávajú."""
+        with self._lock:
+            if self._pair_waits(session.ip) or self._pair and self._pair.state != "failed":
+                raise FastError("busy")
+            (secret, until), self._qr = self._qr or (b"", 0.0), None    # platí raz, aj keď je dôkaz zlý
+            if time.monotonic() >= until:
+                raise Fatal("rejected")
+            if not isinstance(proof, str) \
+                    or not hmac.compare_digest(qr_proof(secret, fp, self.fp).encode(), proof.encode(errors="replace")):
+                self._pair_fault(session.ip)
+                raise Fatal("rejected")
+        self._remember(fp, cert, session.name, session.kind, can=session.can, **session.where)
+        session.wire.put({"ok": True})
+        session.wire.close(True)
+
     def _pair_in(self, session: Session, msg: dict) -> None:
-        wire, now = session.wire, time.monotonic()
+        wire = session.wire
         try:
             cert = base64.b64decode(msg.get("cert") or "", validate=True)
         except (ValueError, TypeError, binascii.Error):
             raise Fatal("badrequest") from None
         commit = msg.get("commit")
-        if not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{64}", commit) or not identity.is_p256_cert(cert):
+        if "proof" not in msg and (not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{64}", commit)) \
+                or not identity.is_p256_cert(cert):
             raise Fatal("badrequest")
         fp = identity.fingerprint(cert)
         if fp == self.fp:
             raise Fatal("rejected")
+        if "proof" in msg:
+            return self._pair_qr(session, fp, cert, msg["proof"])
         p = Pairing(session.name, session.kind, True, session.ip)
         p.wire = wire
         with self._lock:
             old = self._pair
-            if now < max(self._pair_pause, self._pair_blocked.get(session.ip, 0.0)):
+            if self._pair_waits(session.ip):
                 raise FastError("busy")
             if old and old.state != "failed":
                 # Obaja stlačili Prepojiť naraz: klientom ostane ten s nižším odtlačkom.
@@ -1783,7 +2056,7 @@ class FastNode:
                 raise Fatal("rejected")
             self._compare(p, wire, pair_code(fp, self.fp, na, nb))
             good = True
-            self._remember(fp, cert, p.name, p.kind, **session.where)
+            self._remember(fp, cert, p.name, p.kind, can=session.can, **session.where)
         except FastError as e:
             self._pair_failed(p, e.code)
             raise Fatal(e.code) from None
@@ -1793,10 +2066,7 @@ class FastNode:
         finally:
             with self._lock:
                 if not good:
-                    now = time.monotonic()
-                    self._pair_pause = now + self.PAIR_PAUSE
-                    self._pair_blocked = {k: v for k, v in self._pair_blocked.items() if v > now}
-                    self._pair_blocked[session.ip] = now + self.PAIR_BLOCK
+                    self._pair_fault(session.ip)
                 if self._pair is p and p.state != "failed":
                     self._pair = None
         wire.close(True)
@@ -1897,15 +2167,17 @@ class FastNode:
 
     def _about(self) -> dict:
         port = self.port
-        return {"v": 1, "name": self.name, "kind": KIND} | ({"port": port} if port else {})
+        can = [c for c in CAN if c != "thumb" or _pillow()]
+        return {"v": 1, "name": self.name, "kind": KIND, "can": can} | ({"port": port} if port else {})
 
     def _hello(self, wire: Wire) -> dict:
         wire.send({"op": "hello"} | self._about())
         msg = _reply(wire, 6)
         if msg.get("v") != 1:
             raise FastError("badrequest")
+        wire.can = _abilities(msg.get("can"))
         return {"name": clean_name(msg.get("name")), "kind": msg["kind"] if msg.get("kind") in KINDS else "",
-                "paired": msg.get("paired") is True, "look": msg.get("look")}
+                "paired": msg.get("paired") is True, "look": msg.get("look"), "can": wire.can}
 
     def _open(self, fp: str, timeout: float = 9.0) -> Wire:
         """Overené spojenie s prepojeným zariadením."""
@@ -1937,7 +2209,7 @@ class FastNode:
                 with self._lock:
                     if fp not in self._paired or self._epoch != epoch:
                         raise Closed("koniec")
-                self._met(fp, info["name"], info["kind"], addr=addr, port=port)
+                self._met(fp, info["name"], info["kind"], can=info["can"], addr=addr, port=port)
                 self._trade_look(wire, info["look"])
                 return wire
             except FastError as e:
@@ -1954,19 +2226,24 @@ class FastNode:
             self._contact.pop(fp, None)
         raise FastError(code)
 
-    def _request(self, fp: str, msg: dict, repeat: bool = False, items: bool = False):
-        """Požiadavka po spoločnom spojení na prezeranie. `repeat`: smie sa pri výpadku zopakovať."""
-        end = time.monotonic() + self.ANSWER
+    def _request(self, fp: str, msg: dict, repeat: bool = False, read=None, lane: str = ""):
+        """Požiadavka po spoločnom spojení na prezeranie. `repeat`: smie sa pri výpadku zopakovať.
+        `read` prečíta zložitejšiu odpoveď. `lane` je meno vedľajšieho spojenia pre to, čo trvá dlho:
+        hľadanie beží na serveri aj 10 s a bežný zoznam by sa zaň na spoločnom spojení nedočkal."""
+        limit = self.SIDE if lane else self.ANSWER
+        key, end = fp + lane, time.monotonic() + limit
         with self._lock:
-            lock = self._control_locks.setdefault(fp, threading.Lock())
-        if not lock.acquire(timeout=self.ANSWER):
+            lock = self._control_locks.setdefault(key, threading.Lock())
+        if not lock.acquire(timeout=limit):
             raise FastError("timeout")
+        if lane:                                # čakalo sa na predošlé hľadanie, nie na druhú stranu
+            end = time.monotonic() + limit
         try:
             while True:
                 with self._lock:
                     if fp not in self._paired:
                         raise FastError("unpaired")
-                    wire = self._controls.pop(fp, None)
+                    wire = self._controls.pop(key, None)
                 if wire and not wire.quiet():
                     self._hang_up(wire)
                     wire = None
@@ -1975,8 +2252,10 @@ class FastNode:
                     wire = self._open(fp, max(0.5, end - time.monotonic()))
                 keep = False
                 try:
+                    if msg["op"] in CAN and msg["op"] not in wire.can:
+                        raise FastError("unsupported")
                     wire.send(msg)
-                    out = self._read_items(wire, end) if items else _reply(wire, max(0.1, end - time.monotonic()))
+                    out = read(wire, end) if read else _reply(wire, max(0.1, end - time.monotonic()))
                     keep = True
                     return out
                 except FastError as e:
@@ -1991,7 +2270,7 @@ class FastNode:
                     with self._lock:
                         keep = keep and wire in self._wires and fp in self._paired
                         if keep:
-                            self._controls[fp] = wire
+                            self._controls[key] = wire
                             self._contact[fp] = time.monotonic()
                     if not keep:
                         self._hang_up(wire)
@@ -2000,8 +2279,9 @@ class FastNode:
 
     @staticmethod
     def _read_items(wire: Wire, end: float | None = None, tree: bool = False, alive=lambda: True,
-                    bad: list | None = None) -> list[dict]:
-        """Zoznam zo servera. Neverí mu: mená prejdú rovnakou kontrolou ako cesty od klienta."""
+                    bad: list | None = None, last: dict | None = None) -> list[dict]:
+        """Zoznam zo servera. Neverí mu: mená prejdú rovnakou kontrolou ako cesty od klienta.
+        Do `last` dá posledný rámec."""
         out, bad = [], [] if bad is None else bad
         while True:
             msg = _reply(wire, max(0.1, end - time.monotonic()) if end else 120)
@@ -2027,11 +2307,13 @@ class FastNode:
             if not more:
                 if bad:
                     log.warning("Vynechané neplatné mená: %d", len(bad))
+                if last is not None:
+                    last.update(msg)
                 return out
 
     def list(self, fp: str, path: str) -> list[dict]:
         split_path(path)
-        return self._request(fp, {"op": "list", "path": path}, repeat=True, items=True)
+        return self._request(fp, {"op": "list", "path": path}, repeat=True, read=self._read_items)
 
     def mkdir(self, fp: str, path: str) -> None:
         split_path(path)
@@ -2044,6 +2326,47 @@ class FastNode:
     def rename(self, fp: str, path: str, to: str) -> None:
         split_path(path), split_path(to)
         self._request(fp, {"op": "rename", "path": path, "to": to})
+
+    def note(self, fp: str, text: str) -> None:
+        self._request(fp, {"op": "note", "text": note_text(text)})
+
+    def find(self, fp: str, path: str, text: str) -> dict:
+        split_path(path)
+        try:
+            if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT or not text.encode():
+                raise ValueError
+        except ValueError:                      # aj osamelá polovica znaku, tá sa poslať nedá
+            raise FastError("badrequest") from None
+
+        def read(wire: Wire, end: float) -> dict:
+            last: dict = {}
+            items = self._read_items(wire, end, tree=True, last=last)
+            return {"items": items[:MAX_FOUND], "cut": last.get("cut") is True or len(items) > MAX_FOUND}
+        return self._request(fp, {"op": "find", "path": path, "text": text}, repeat=True, read=read, lane=":find")
+
+    def thumb(self, fp: str, path: str, max: int = 256) -> bytes:
+        split_path(path)
+        if not _is_int(max, 64, 512):
+            raise FastError("badrequest")
+        return self._request(fp, {"op": "thumb", "path": path, "max": max}, repeat=True, read=self._read_thumb,
+                             lane=":thumb")
+
+    @staticmethod
+    def _read_thumb(wire: Wire, end: float) -> bytes:
+        out = bytearray()
+        size = _reply(wire, max(0.1, end - time.monotonic())).get("size")
+        if not _is_int(size, 1, THUMB_BYTES):
+            raise Closed("neplatný náhľad")
+        wire.limit = end                        # aby ho server nemohol posielať po bajtoch donekonečna
+        try:
+            wire.receive(size, out.extend)
+            if _reply(wire).get("done") is not True:
+                raise Closed("chýba koniec")
+        finally:
+            wire.limit = float("inf")
+        if not out.startswith(b"\xff\xd8\xff"):
+            raise FastError("io")
+        return bytes(out)
 
     # -- vzhľad
     def _own_look(self) -> dict:

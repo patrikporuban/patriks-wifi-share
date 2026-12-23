@@ -11,5 +11,9 @@
     "size": 10,
     "mtime": 1766400000,
     "name": ".wfs-be8528fbc5b797aa.part"
+  },
+  "qr": {
+    "secret": "000102030405060708090a0b0c0d0e0f",
+    "proof": "ec24d8977d02907334cd86058ceeaee068b17eef040a6eaacea683ae3331f837"
   }
 }

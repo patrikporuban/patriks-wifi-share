@@ -4,6 +4,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.CertificateException
@@ -58,6 +59,8 @@ class Conn(private val raw: Socket, private val dog: Watchdog) {
     private lateinit var tls: SSLSocket
     private lateinit var input: InputStream
     private val head = ByteArray(5)
+    /** Bajt prečítaný dopredu pri zisťovaní, či druhá strana ešte počúva; -1 = žiadny. */
+    private var ahead = -1
     private val out = ByteArray(5 + CHUNK)
     private val outLock = Any()
 
@@ -81,11 +84,21 @@ class Conn(private val raw: Socket, private val dog: Watchdog) {
 
     private fun readFully(buf: ByteArray, off: Int, len: Int) {
         var n = 0
+        if (ahead >= 0 && len > 0) { buf[off] = ahead.toByte(); ahead = -1; n = 1 }
         while (n < len) {
             val r = input.read(buf, off + n, len - n)
             if (r < 0) throw EOFException()
             n += r
         }
+    }
+
+    /** Zavrela to medzitým druhá strana? Len z vlákna, ktoré spojenie obsluhuje, a len medzi rámcami. */
+    fun gone(): Boolean {
+        if (closed) return true
+        if (ahead >= 0) return false
+        return try { tls.soTimeout = 1; ahead = input.read(); ahead < 0 }
+        catch (_: SocketTimeoutException) { false } catch (_: IOException) { true }
+        finally { try { tls.soTimeout = 0 } catch (_: IOException) {} }
     }
 
     /** Hlavička ďalšieho rámca. Dĺžka sa overí skôr, než sa pre ňu čokoľvek vyhradí. */

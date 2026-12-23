@@ -230,7 +230,63 @@ synchronised**: not folders, modes, allowed networks, name or password.
 
 Themes: `royal midnight lagoon forest dusk graphite`. Backgrounds: `none dots waves veil`.
 
-## 11. Test vectors
+## 11. Optional abilities
+
+A device lists what it understands beyond sections 6 to 10 in `hello`, in both directions:
+`"can":["note","thumb","find","qr"]`. Missing means none; unknown entries are ignored. A client MUST NOT
+send an operation the other side did not list. A device without one answers `badrequest`, as for any
+unknown operation. Everything here except the QR form of `pair` needs an authenticated connection.
+
+### note
+
+A short text or link the user sent on purpose.
+
+    > {"op":"note","text":"https://example.com"}             < {"ok":true}
+
+1 to 65536 bytes of UTF-8 after removing control characters other than newline and tab; otherwise
+`badrequest`. More than 20 notes a minute from one device: `busy`. The text is never logged or written
+to disk. A link is never opened without the user, and only `http` and `https` are offered.
+
+### thumb
+
+    > {"op":"thumb","path":"Photos/a.jpg","max":256}
+    < {"size":18231}
+    < D D D ...            exactly size bytes, one JPEG
+    < {"done":true}
+
+`max` (64 to 512, required) bounds the longer side. `size` is at most 262144; a client closes on more. Rights as for
+`get`. No picture can be made (not a picture, over 100 MB, over 100 megapixels, damaged, or stored only in a cloud):
+`notfound`. The server makes at most 2 at a time for one device, more get `busy`. The client treats the bytes as untrusted.
+
+### find
+
+    > {"op":"find","path":"Photos","text":"tatry"}
+    < {"items":[...],"more":false,"cut":true}
+
+Files and folders under `path` whose own name contains `text`, ignoring case and accents. Same answer shape
+and rules as `tree`, `name` relative to `path`; `path` may be `""` for all shares, names then start with the
+share. `text` has 1 to 100 Unicode
+code points. A share whose own name matches is a result too, and a `path` that is a file is matched like in `tree`. The server stops after 500 results or 10 s and then sets `"cut":true`
+in the last frame; otherwise `cut` is left out.
+
+### Pairing by QR code
+
+B shows a code, A scans it. The text is `wfs:1:<addr>:<port>:<fpB, 64 hex>:<secret, 32 hex>` with 16 random
+bytes as the secret. A connects anonymously, MUST compare B's `fp` with the code before sending any frame,
+then
+
+    > {"op":"hello",...}   < {...}
+    > {"op":"pair","cert":"<base64>","proof":"<hex HMAC-SHA256(secret, 'wfs-qr' || fpA || fpB)>"}
+    < {"ok":true}
+
+Both store the other as in section 7, close, and A reconnects with its certificate. Showing the code and
+scanning it are the two confirmations, so no digits are compared. The secret lives while the code is on
+the screen, at most 120 s, and works once: the first `proof` uses it up whether right or wrong. A wrong
+one counts as a failed attempt with the pauses of section 7. No code on the screen: `rejected`. Compare in
+constant time; a malformed `proof` is a wrong one. While B pauses or another pairing runs it answers `busy` and the
+code stays valid. The secret is never logged. A MUST refuse an address outside its current local network.
+
+## 12. Test vectors
 
     Na = 00 01 02 … 1f          Nb = 20 21 22 … 3f
     fpA = 32 × aa               fpB = 32 × bb

@@ -44,6 +44,7 @@ class ShareService : Service() {
 
         private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).apply {
             createNotificationChannel(NotificationChannel("share", "Zdieľanie", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            createNotificationChannel(NotificationChannel("text", "Prijaté texty", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
             createNotificationChannel(NotificationChannel("ask", "Otázky", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
         }
 
@@ -121,5 +122,12 @@ class ShareService : Service() {
                 .setContentText("Otvor $APP a porovnaj kód").setContentIntent(open(c)).setAutoCancel(true).setTimeoutAfter(60_000).setColor(0xff4169e1.toInt()).build())
         }
         fun cancelPair(c: Context) = manager(c).cancel(3)
+
+        /** Samotný text tu nie je, môže byť súkromný a notifikáciu vidno aj na zamknutej obrazovke. */
+        fun tellNote(c: Context, name: String) {
+            manager(c).notify(4, Notification.Builder(c, "text").setSmallIcon(R.drawable.ic_note).setContentTitle("$name ti posiela text")
+                .setContentText("Otvor $APP a uvidíš ho").setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
+        }
+        fun cancelNote(c: Context) = manager(c).cancel(4)
     }
 }

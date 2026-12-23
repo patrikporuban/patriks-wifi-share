@@ -220,7 +220,7 @@ class Download(node: Node, id: String, fp: String, private val paths: List<Strin
         for (p in paths) {
             val base = Paths.parse(p).last()
             name = base
-            val items = try { node.client.items(c, "tree", p) { error(it, "badpath") } } catch (e: FastError) { error(p, e.code); continue }
+            val items = try { node.client.items(c, "tree", p, bad = { error(it, "badpath") }) } catch (e: FastError) { error(p, e.code); continue }
             val single = items.size == 1 && !items[0].dir && items[0].name == base
             // Jeden súbor rovnakého mena môže byť aj obsah priečinka; rozhodne o tom rodič.
             val parent = p.substringBeforeLast('/', "")

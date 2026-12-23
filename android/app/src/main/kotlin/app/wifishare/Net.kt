@@ -44,6 +44,7 @@ class WifiWatch(ctx: Context, private val changed: (List<Wifi>) -> Unit) {
     private open inner class Watch : ConnectivityManager.NetworkCallback {
         private val withNames: Boolean
         constructor(names: Boolean) : super() { withNames = names }
+        @androidx.annotation.RequiresApi(31)
         constructor(flags: Int, names: Boolean) : super(flags) { withNames = names }
 
         private fun update(f: () -> Unit) {

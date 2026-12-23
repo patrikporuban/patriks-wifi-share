@@ -21,9 +21,17 @@ class Node(
     /** Socket viazaný na povolenú sieť, ešte nepripojený. */
     private val socket: () -> Socket = { Socket() },
     pauseAll: Long = 5_000, pauseAddr: Long = 30_000, decide: Long = 60_000,
+    /** Vyrobí náhľad obrázka ako JPEG s dlhšou stranou najviac toľko bodov; null = nedá sa. Bez neho zariadenie náhľady neponúka. */
+    internal val thumbs: ((Fs, List<String>, Int) -> ByteArray?)? = null,
+    /** Vlastná adresa a dĺžka predpony v povolenej sieti, keď je zdieľanie vypnuté. Bez nej sa vtedy QR kód odmietne. */
+    private val lan: () -> Pair<InetAddress, Int>? = { null },
     private val onEvent: (Event) -> Unit = {},
 ) {
     val fp: String = identity.fp
+    /** Čo ohlasuje v pozdrave. */
+    internal val abilities = listOfNotNull("note", "thumb".takeIf { thumbs != null }, "find", "qr")
+    /** Koľko smie trvať hľadanie, menia to len testy. */
+    internal var findMs = 10_000L
     val tls = Tls(identity)
     internal val dog = Watchdog()
     internal val client = PeerClient(this)
@@ -83,6 +91,14 @@ class Node(
     internal fun addresses(fp: String): List<Pair<String, Int>> =
         listOfNotNull(found(fp)?.let { it.addr to it.port }, find(fp)?.let { p -> p.addr?.let { it to p.port } }).distinct()
 
+    private val abilitiesOf = ConcurrentHashMap<String, Set<String>>()
+
+    /** Leží adresa v sieti, na ktorej toto zariadenie práve je? */
+    internal fun near(addr: String): Boolean {
+        val (ip, prefix) = server?.net ?: lan() ?: return false
+        return sameNet(ip, prefix, InetAddress.getByName(addr))
+    }
+
     @Synchronized internal fun remember(p: Paired) { paired = paired.filter { it.fp != p.fp } + p; store.save(paired) }
 
     @Synchronized internal fun met(fp: String, hello: Obj, addr: String, dialed: Int? = null) {
@@ -90,6 +106,7 @@ class Node(
         val name = Paths.cleanName(hello.text("name"))
         val kind = if (hello.text("kind") == null) p.kind else kindOf(hello.text("kind"))
         contact[fp] = nowMs()
+        abilitiesOf[fp] = Extras.can(hello)
         val port = portOf(hello) ?: dialed
         val now = p.copy(name = name, kind = kind, addr = if (port != null) addr else p.addr, port = port ?: p.port)
         if (now == p) return
@@ -104,6 +121,7 @@ class Node(
             store.save(paired)
             x
         }
+        abilitiesOf.remove(fp)
         server?.drop(fp)
         client.drop(fp)
         synchronized(transfers) { transfers.filter { it.fp == fp } }.forEach { it.cancel() }
@@ -117,6 +135,11 @@ class Node(
     }
 
     fun pair(addr: String, port: Int = 2122) = pairing.start(addr, port)
+    /**
+     * Párovanie kódom z QR. Výsledok ukáže [pairView] a [Event.PairedWith], chyby navyše: badcode = nie je to náš kód,
+     * foreign = adresa mimo tejto siete, mismatch = na adrese je iné zariadenie, rejected = kód už neplatí, unsupported.
+     */
+    fun pairQr(text: String) = pairing.startQr(text)
     fun pairView(): PairView? = pairing.view()
     fun answer(ok: Boolean, code: String) = pairing.answer(ok, code)
     fun dismiss() = pairing.dismiss()
@@ -163,6 +186,25 @@ class Node(
     fun mkdir(fp: String, path: String) { client.control(fp, false) { client.ask(it, mapOf("op" to "mkdir", "path" to path)) } }
     fun delete(fp: String, path: String) { client.control(fp, false) { client.ask(it, mapOf("op" to "delete", "path" to path)) } }
     fun rename(fp: String, path: String, to: String) { client.control(fp, false) { client.ask(it, mapOf("op" to "rename", "path" to path, "to" to to)) } }
+
+    /* ---------- voliteľné schopnosti (časť 11), chyba unsupported = druhá strana to nevie ---------- */
+
+    /** Čo zariadenie vie navyše, podľa posledného pozdravu; prázdne, kým sa neozvalo. */
+    fun can(fp: String): Set<String> = abilitiesOf[fp] ?: emptySet()
+    fun note(fp: String, text: String) {
+        val t = Extras.note(text) ?: throw FastError("badrequest")
+        client.control(fp, false) { client.able(fp, "note"); client.ask(it, mapOf("op" to "note", "text" to t)) }
+    }
+    /** Náhľady majú vlastné spojenie, aby nezdržiavali prehliadanie. Vráti nedôveryhodné bajty, overený je len začiatok a dĺžka. */
+    fun thumb(fp: String, path: String, max: Int = 256): ByteArray {
+        if (max !in Extras.thumbSide) throw FastError("badrequest")
+        return client.control(fp, true, " thumb") { client.able(fp, "thumb"); client.thumb(it, path, max) }
+    }
+    /** Beží najviac 10 s na vlastnom spojení. Nové hľadanie na tom istom zariadení predošlé ukončí chybou cancelled. */
+    fun find(fp: String, path: String, text: String): Found {
+        if (Extras.wanted(text) == null) throw FastError("badrequest")
+        return client.find(fp, path, text)
+    }
 
     fun download(fp: String, paths: List<String>, dest: Fs, dir: List<String> = emptyList()): String =
         begin { Download(this, it, fp, paths, dest, dir) }

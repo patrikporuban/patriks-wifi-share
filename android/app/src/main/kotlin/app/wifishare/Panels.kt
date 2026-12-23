@@ -26,6 +26,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import app.wifishare.engine.FastError
 import app.wifishare.engine.Item
 import app.wifishare.engine.Mode
@@ -51,6 +55,11 @@ private fun Title(text: String) = T(text, Modifier.padding(top = 26.dp, bottom =
 
 /* ---------- súbory na druhom zariadení ---------- */
 
+/** Hľadanie v [base]. [got] null = ešte beží. */
+private class Hunt(val base: String, val text: String, val got: List<Item>? = null, val cut: Boolean = false)
+
+private fun order() = compareBy<Item> { !it.dir }.thenBy(java.text.Collator.getInstance(SK)) { it.name }
+
 /** [pick] = výber miesta, kam poslať súbory; vtedy sú vidieť len priečinky. */
 @Composable
 fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close: () -> Unit, history: () -> Unit, say: (String) -> Unit) {
@@ -66,14 +75,34 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
     var dialog by remember { mutableStateOf<String?>(null) }
     var movesOpen by remember { mutableStateOf(false) }
     val mode = modes[path.substringBefore('/')]
+    var can by remember { mutableStateOf(emptySet<String>()) }
+    var typed by remember { mutableStateOf("") }
+    var hunt by remember { mutableStateOf<Hunt?>(null) }
+    var showing by remember { mutableStateOf(false) }
+    /** Priečinok otvorený z výsledkov hľadania, krok späť z neho vedie k nim. */
+    var jump by remember { mutableStateOf<String?>(null) }
+    var writing by remember { mutableStateOf(false) }
 
     LaunchedEffect(path, turn) {
         items = null; error = null; chosen = emptySet()
         try {
             val got = withContext(Dispatchers.IO) { Core.node.list(fp, path) }
+            can = Core.node.can(fp)
             if (path.isEmpty()) modes = got.mapNotNull { i -> i.mode?.let { i.name to it } }.toMap()
-            items = got.filter { pick == null || it.dir }.sortedWith(compareBy<Item> { !it.dir }.thenBy(java.text.Collator.getInstance(SK)) { it.name })
+            items = got.filter { pick == null || it.dir }.sortedWith(order())
         } catch (e: FastError) { error = e.code }
+    }
+    LaunchedEffect(hunt) {
+        val h = hunt ?: return@LaunchedEffect
+        if (h.got != null) return@LaunchedEffect
+        try {
+            val f = withContext(Dispatchers.IO) { Core.node.find(fp, h.base, h.text) }
+            hunt = Hunt(h.base, h.text, f.items.distinctBy { it.name }.sortedWith(order()), f.cut)
+        } catch (e: FastError) {
+            if (e.code == "cancelled") return@LaunchedEffect          // nahradilo ho novšie hľadanie
+            showing = false; hunt = null
+            say(why(e.code))
+        }
     }
     fun up() { path = path.substringBeforeLast('/', "") }
     fun full(n: String) = if (path.isEmpty()) n else "$path/$n"
@@ -81,14 +110,48 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
         try { withContext(Dispatchers.IO) { f() }; say(done) } catch (e: FastError) { say(why(e.code)) }
         turn++
     }
-    BackHandler(path.isNotEmpty() && dialog == null) { if (chosen.isNotEmpty()) chosen = emptySet() else up() }
+    fun search() {
+        val text = typed.trim()
+        if (text.isEmpty()) return
+        chosen = emptySet(); jump = null; showing = true
+        hunt = Hunt(path, text)
+    }
+    fun leave() {
+        chosen = emptySet()
+        when {
+            showing -> { showing = false; hunt = null; typed = "" }
+            jump != null && jump == path -> { path = hunt?.base ?: ""; jump = null; showing = hunt != null; typed = hunt?.text ?: "" }
+            path.isEmpty() -> close()
+            else -> up()
+        }
+    }
+    fun flip(p: String) { chosen = if (p in chosen) chosen - p else chosen + p }
+    BackHandler((path.isNotEmpty() || showing || jump != null || chosen.isNotEmpty()) && dialog == null && !writing) { if (chosen.isNotEmpty()) chosen = emptySet() else leave() }
+
+    if (writing) {
+        BackHandler { writing = false }
+        TextPanel(ui, fp, "", { writing = false }, say)
+        return
+    }
+    val seeks = pick == null && error == null && "find" in can
+    val pictures = pick == null && "thumb" in can
 
     Column(Modifier.fillMaxSize()) {
-        Head(if (path.isEmpty()) name else path.substringAfterLast('/')) { if (path.isEmpty()) close() else up() }
+        Head(if (path.isEmpty()) name else path.substringAfterLast('/'), ::leave)
         T(if (path.isEmpty()) (if (pick != null) "Kam to poslať?" else "Čo ti zdieľa") else "$name, ${path.replace("/", " / ")}", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), size = 14, color = t.soft, lines = 2)
+        if (seeks) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Field(typed, "Hľadať podľa názvu", Modifier.weight(1f), hint = "Hľadať podľa názvu", max = 100, live = true, search = ::search) { typed = it }
+            if (typed.isNotBlank()) Btn("Hľadať", go = true, onClick = ::search)
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val list = items
+            val h = hunt
             when {
+                showing && h != null -> Results(fp, h, pictures, chosen, ::flip) { i ->
+                    val p = if (h.base.isEmpty()) i.name else "${h.base}/${i.name}"
+                    val to = if (i.dir) p else p.substringBeforeLast('/', "")
+                    chosen = emptySet(); showing = false; typed = ""; jump = to; path = to
+                }
                 error != null -> Column(Modifier.padding(20.dp)) {
                     T(why(error))
                     FlowRow(Modifier.padding(top = 14.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -98,24 +161,26 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
                 }
                 list == null -> T("Načítavam", Modifier.padding(20.dp), color = t.soft)
                 list.isEmpty() -> T(if (path.isEmpty()) "Zatiaľ nezdieľa žiadny priečinok" else if (pick != null) "Žiadne ďalšie priečinky" else "Priečinok je prázdny", Modifier.padding(20.dp), color = t.soft)
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.name }) { i ->
-                        Row_(i, full(i.name) in chosen, pick == null && path.isNotEmpty(), { full(i.name).let { p -> chosen = if (p in chosen) chosen - p else chosen + p } }) {
-                            if (i.dir) path = full(i.name) else full(i.name).let { p -> chosen = if (p in chosen) chosen - p else chosen + p }
+                else -> {
+                    val wide = pictures && remember(list) { list.any { !it.dir && picture(it.name) } }
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(list, key = { it.name }) { i ->
+                            val p = full(i.name)
+                            Row_(i, p in chosen, pick == null && path.isNotEmpty(), wide, { Thumb(fp, p, i) }, null, { flip(p) }) { if (i.dir) path = p else flip(p) }
                         }
                     }
                 }
             }
         }
         if (ui.moves.isEmpty()) movesOpen = false else Moves(ui.moves, movesOpen, 300.dp, Modifier.padding(horizontal = 12.dp), { movesOpen = !movesOpen }, t.part, history)
-        val canPut = path.isNotEmpty() && mode != null && mode >= Mode.UPLOAD && error == null
+        val canPut = !showing && path.isNotEmpty() && mode != null && mode >= Mode.UPLOAD && error == null
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             if (pick != null) { if (path.isNotEmpty()) Btn(if (canPut) "Poslať sem" else "Sem sa nahrávať nedá", go = canPut, enabled = canPut) { pick(path) } }
             else if (chosen.isNotEmpty()) {
                 Btn("Stiahnuť vybrané (${chosen.size})", go = true) {
-                    Core.download(fp, chosen.toList()); say("Sťahujem do Stiahnuté / WiFi Share"); chosen = emptySet()
+                    Core.download(fp, outermost(chosen)); say("Sťahujem do Stiahnuté / WiFi Share"); chosen = emptySet()
                 }
-                if (mode == Mode.FULL) {
+                if (mode == Mode.FULL && !showing) {
                     if (chosen.size == 1) Btn("Premenovať") { dialog = "rename" }
                     Btn("Vymazať", bad = true) { dialog = "delete" }
                 }
@@ -123,7 +188,7 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
                 Btn("Poslať súbory", go = true) { asks.files { Core.upload(fp, path, it); say("Posielam") } }
                 Btn("Poslať priečinok") { asks.tree { Core.upload(fp, path, emptyList(), it); say("Posielam") } }
                 Btn("Nový priečinok") { dialog = "mkdir" }
-            }
+            } else if (path.isEmpty() && !showing && error == null && "note" in can) Btn("Poslať text") { writing = true }
         }
     }
     when (dialog) {
@@ -143,13 +208,45 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
 }
 
 @Composable
-private fun Row_(i: Item, on: Boolean, box: Boolean, choose: () -> Unit, open: () -> Unit) {
+private fun Results(fp: String, h: Hunt, pictures: Boolean, chosen: Set<String>, flip: (String) -> Unit, open: (Item) -> Unit) {
+    val t = th
+    val list = h.got
+    when {
+        list == null -> T("Hľadám „${h.text}“", Modifier.padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = t.soft)
+        list.isEmpty() -> T(if (h.cut) "Za desať sekúnd sa nič nenašlo a neprešlo sa všetko. Skús hľadať v konkrétnom priečinku." else "Nič s názvom „${h.text}“ sa nenašlo", Modifier.padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = t.soft)
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            item { T("Výsledky: ${list.size}" + if (h.cut) ". Nie sú tu všetky, skús presnejší názov alebo konkrétny priečinok." else "", Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, size = 14, color = t.soft) }
+            items(list, key = { it.name }) { i ->
+                val p = if (h.base.isEmpty()) i.name else "${h.base}/${i.name}"
+                val shown = remember(i) { Item(base(i.name), i.dir, i.size, i.mtime) }
+                val dir = p.substringBeforeLast('/', "")
+                Row_(shown, p in chosen, dir.isNotEmpty(), pictures, { Thumb(fp, p, i) }, if (dir.isEmpty()) "Zdieľaný priečinok" else "V " + dir.replace("/", " / "), { flip(p) }) { open(i) }
+            }
+        }
+    }
+}
+
+/** Náhľad obrázka, kým nepríde alebo keď sa nedá, tak značka súboru. */
+@Composable
+private fun Thumb(fp: String, path: String, i: Item) {
+    var img by remember(fp, path, i.size, i.mtime) { mutableStateOf(Thumbs.ready(fp, path, i)) }
+    LaunchedEffect(fp, path, i.size, i.mtime) { if (img == null) img = Thumbs.load(fp, path, i) }
+    val b = img
+    if (b == null) Glyph("file", th.soft) else Image(b, null, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(th.well), contentScale = ContentScale.Crop)
+}
+
+/** [wide] = v zozname sú náhľady, značky majú rovnaké miesto. [place] je priečinok výsledku hľadania. */
+@Composable
+private fun Row_(i: Item, on: Boolean, box: Boolean, wide: Boolean, thumb: @Composable () -> Unit, place: String?, choose: () -> Unit, open: () -> Unit) {
     val t = th
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).background(if (on) t.part else Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clickable(role = Role.Button, onClick = open).padding(start = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(if (i.dir) "dir" else "file", if (i.mode != null && i.mode != Mode.READ) t.write else if (i.dir) t.read else t.soft)
+            Box(Modifier.size(if (wide) 44.dp else 24.dp), Alignment.Center) {
+                if (wide && !i.dir && picture(i.name)) thumb() else Glyph(if (i.dir) "dir" else "file", if (i.mode != null && i.mode != Mode.READ) t.write else if (i.dir) t.read else t.soft)
+            }
             Column(Modifier.padding(start = 14.dp, end = 8.dp)) {
                 T(i.name, lines = 2)
+                if (place != null) T(place, size = 14, color = t.soft, lines = 2)
                 val sub = if (i.mode != null) MODES[i.mode] else if (i.dir) null else size(i.size) + ", " + DateFormat.getDateInstance(DateFormat.MEDIUM, SK).format(Date(i.mtime * 1000))
                 if (sub != null) T(sub, size = 14, color = t.soft)
             }
@@ -322,6 +419,9 @@ fun SettingsPanel(ui: Ui, asks: Asks, close: () -> Unit, say: (String) -> Unit) 
                 }
             }
 
+            Title("Nová verzia")
+            Switch("Upozorniť na novú verziu", "Raz za deň sa opýta GitHubu na číslo poslednej verzie. Nič iné neposiela a nič nesťahuje.", ui.news) { Core.setNews(it) }
+
             Title("Prepojené zariadenia")
             val paired = ui.devices.filter { it.fp != null }
             if (paired.isEmpty()) T("Zatiaľ žiadne", color = t.soft)
@@ -333,6 +433,7 @@ fun SettingsPanel(ui: Ui, asks: Asks, close: () -> Unit, say: (String) -> Unit) 
             }
             val c = LocalContext.current
             T("Verzia " + remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName }, Modifier.padding(top = 28.dp), size = 14, color = t.soft)
+            if (ui.newer != null) Link("Pozrieť verziu ${ui.newer}", Modifier.offset(x = (-6).dp)) { News.show(c) }
         }
     }
 }
@@ -369,7 +470,7 @@ fun LanDialog(asks: Asks, close: () -> Unit, ok: () -> Unit) {
     Sheet(close) {
         T("Prístup k miestnej sieti", size = 20, bold = true)
         T(if (refused) "Bez povolenia Zariadenia v okolí sa telefón v sieti s nikým nespojí. Zapneš ho v nastaveniach appky." else
-            "Android sa teraz opýta na zariadenia v okolí. $APP tak nájde a spojí tvoje zariadenia v tejto Wi-Fi. Do internetu nič neposiela. Notifikácia ti ukáže, že sa zdieľa, a dá sa ňou vypnúť.",
+            "Android sa teraz opýta na zariadenia v okolí. $APP tak nájde a spojí tvoje zariadenia v tejto Wi-Fi. Tvoje súbory do internetu neposiela. Notifikácia ti ukáže, že sa zdieľa, a dá sa ňou vypnúť.",
             Modifier.padding(top = 8.dp), color = t.soft)
         Buttons {
             Btn(if (refused) "Otvoriť nastavenia" else "Pokračovať", go = true) {
@@ -398,7 +499,7 @@ fun AddressDialog(close: () -> Unit) {
 }
 
 @Composable
-fun PairDialog(p: PairView) {
+fun PairDialog(p: PairView, byCode: Boolean) {
     val t = th
     // Ťuknutie hneď po zmene kódu by mohlo patriť predchádzajúcemu oknu.
     var ready by remember(p.code, p.stage) { mutableStateOf(false) }
@@ -425,8 +526,12 @@ fun PairDialog(p: PairView) {
                 } else Buttons { Btn("Zrušiť") { Core.act { it.dismiss() } } }
             }
             PairStage.FAILED -> {
-                val (title, text) = when (p.error) {
-                    "rejected" -> "Kód sa nepotvrdil" to "Na jednom zo zariadení niekto vybral Nie. Nič sa neprepojilo."
+                val (title, text) = when (if (byCode && p.error == "timeout") "offline" else p.error) {
+                    "badcode" -> "Tento kód sa nedá použiť" to "Nie je to platný kód z tejto appky. Zobraz na druhom zariadení nový a naskenuj ho znova."
+                    "foreign" -> "Zariadenie je v inej sieti" to "Adresa v kóde nepatrí do Wi-Fi, v ktorej je tento telefón. Pripoj obe zariadenia do rovnakej siete a zobraz nový kód."
+                    "unsupported" -> "Druhé zariadenie to ešte nevie" to "Aktualizuj na ňom $APP alebo ho prepoj zadaním adresy."
+                    "mismatch" -> "Je tam iné zariadenie" to "Na adrese z kódu odpovedalo iné zariadenie, preto sa nič neprepojilo. Zobraz nový kód a skús to znova."
+                    "rejected" -> if (byCode) "Kód už neplatí" to "Vypršal alebo sa už použil. Zobraz na druhom zariadení nový a naskenuj ho znova." else "Kód sa nepotvrdil" to "Na jednom zo zariadení niekto vybral Nie. Nič sa neprepojilo."
                     "timeout" -> "Čas vypršal" to "Na potvrdenie kódu je minúta. Skús to znova."
                     "busy" -> "Zariadenie je zaneprázdnené" to "Práve sa prepája s iným zariadením alebo čaká po odmietnutí. Skús to o pol minúty."
                     else -> "Nepodarilo sa pripojiť" to "Skontroluj, či je na druhom zariadení zapnuté zdieľanie a či ste v rovnakej sieti."

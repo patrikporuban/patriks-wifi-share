@@ -26,7 +26,7 @@ import java.io.IOException
 class SafFs(ctx: Context, private val tree: Uri, private val times: Times) : Fs {
     private val cr = ctx.contentResolver
     private val root = DocumentsContract.getTreeDocumentId(tree)
-    private val local = tree.authority == "com.android.externalstorage.documents"
+    val local = tree.authority == "com.android.externalstorage.documents"
 
     private class Doc(val id: String, val entry: Entry)
 
@@ -71,6 +71,9 @@ class SafFs(ctx: Context, private val tree: Uri, private val times: Times) : Fs 
     }
 
     private fun need(path: List<String>): Doc = find(path) ?: throw FastError("notfound")
+
+    /** Adresa súboru pre systémové čítanie obrázkov. */
+    fun document(path: List<String>): Uri = uri(need(path).id)
 
     override fun stat(path: List<String>): Entry? = find(path)?.entry?.takeIf { !Paths.isPart(it.name) }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -64,6 +65,8 @@ sealed class Panel {
     class Folders(val open: String?) : Panel()
     data object Settings : Panel()
     class Send(val files: List<Uri>) : Panel()
+    class Text(val text: String) : Panel()
+    data object Scan : Panel()
 }
 
 /** Malé okno nad plochou. */
@@ -73,7 +76,7 @@ sealed class Dialog {
 }
 
 @Composable
-fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
+fun Screen(ui: Ui, incoming: Incoming?, taken: () -> Unit, asks: Asks) {
     CompositionLocalProvider(LocalTheme provides (THEMES[ui.look.theme] ?: THEMES.getValue("royal"))) {
         val t = th
         var panel by remember { mutableStateOf<Panel?>(null) }
@@ -92,7 +95,12 @@ fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
 
         LaunchedEffect(incoming) {
             if (incoming == null) return@LaunchedEffect
-            if (incoming.isEmpty()) say("Toto sa nedá poslať ako súbor") else open(Panel.Send(incoming))
+            when {
+                incoming.files.isNotEmpty() -> open(Panel.Send(incoming.files))
+                incoming.text == null -> say("Toto sa nedá poslať")
+                !fits(incoming.text) -> say(TOO_LONG)
+                else -> open(Panel.Text(incoming.text))
+            }
             taken()
         }
 
@@ -100,7 +108,7 @@ fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
 
         Box(Modifier.fillMaxSize().background(t.bg)) {
             Backdrop(if (ui.view3d) "none" else ui.look.background, ui.status == Status.ON, slide.value < 1f) { gate }
-            Main(ui, panel == null || slide.value < 1f, ::say, { gate = it }, { withLan { Core.setArmed(!ui.armed) } }, ::open, { withLan { dialog = Dialog.Address } }, ::withLan)
+            Main(ui, panel == null || slide.value < 1f, ::say, { gate = it }, { withLan { Core.setArmed(!ui.armed) } }, ::open, { withLan { dialog = Dialog.Address } }, { withLan { open(Panel.Scan) } }, ::withLan)
 
             if (panel != null) {
                 PredictiveBackHandler(!closing) { events ->
@@ -115,6 +123,8 @@ fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
                         is Panel.Folders -> FoldersPanel(ui, p.open, asks, ::close, ::say)
                         is Panel.Settings -> SettingsPanel(ui, asks, ::close, ::say)
                         is Panel.Send -> SendPanel(ui, p.files, asks, ::close, { open(Panel.Transfers) }, ::say)
+                        is Panel.Text -> TextPanel(ui, null, p.text, ::close, ::say)
+                        is Panel.Scan -> ScanPanel(asks, ::close) { close(); dialog = Dialog.Address }
                         null -> {}
                     }
                 }
@@ -124,7 +134,8 @@ fun Screen(ui: Ui, incoming: List<Uri>?, taken: () -> Unit, asks: Asks) {
                 is Dialog.Address -> AddressDialog { dialog = null }
                 null -> {}
             }
-            ui.pairing?.let { PairDialog(it) }
+            val pairing = ui.pairing
+            if (pairing != null) PairDialog(pairing, ui.byCode) else Core.notes.firstOrNull()?.let { NoteCard(it, Core.notes.size - 1, ::say) }
             Toast(toast) { toast = null }
         }
     }
@@ -143,7 +154,7 @@ private fun BoxScope.Toast(text: String?, gone: () -> Unit) {
 /* ---------- hlavná plocha ---------- */
 
 @Composable
-private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, withLan: (() -> Unit) -> Unit) {
+private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, scan: () -> Unit, withLan: (() -> Unit) -> Unit) {
     val t = th
     val live = ui.status == Status.ON
     val spots = remember { mutableStateMapOf<String, Rect>() }
@@ -183,7 +194,7 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(60.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             if (ui.moves.isEmpty()) { T(APP, Modifier.weight(1f), size = 17, bold = true, color = t.soft, lines = 1); Views(ui.view3d) }
         }
-        if (ui.view3d) Deep(ui, seen, Modifier.weight(1f), { gateTop = it }, toggle, open, address) { what, id ->
+        if (ui.view3d) Deep(ui, seen, Modifier.weight(1f), { gateTop = it }, toggle, open, address, scan) { what, id ->
             when (what) {
                 "gate" -> toggle()
                 "folder" -> open(Panel.Folders(id))
@@ -216,10 +227,17 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
                                 T("Zatiaľ nikto", bold = true, size = 17)
                                 T(nobody(ui), color = t.soft)
                             }
-                            Link("Zadať adresu ručne", Modifier.offset(x = (-6).dp), onClick = address)
+                            ByHand(Modifier.offset(x = (-6).dp), Arrangement.Start, address, scan)
                         }
                     }
                 }
+            }
+        }
+        if (ui.newer != null) {
+            val ctx = LocalContext.current
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
+                T("Vyšla verzia ${ui.newer}", Modifier.padding(horizontal = 6.dp), size = 14, color = t.soft)
+                Link("Pozrieť") { News.show(ctx) }
             }
         }
         val running = ui.transfers.count { it.state == TState.RUNNING }
@@ -239,6 +257,16 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
 
 private fun nobody(ui: Ui) = if (!ui.find) "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne." else if (Core.canLan()) "Otvor $APP na druhom zariadení a objaví sa tu." else "Zapni zdieľanie a zariadenia v tvojej sieti sa tu objavia."
 
+/** Prepojenie bez vyhľadania v sieti. */
+@Composable
+private fun ByHand(modifier: Modifier, at: Arrangement.Horizontal, address: () -> Unit, scan: () -> Unit) {
+    val ctx = LocalContext.current
+    FlowRow(modifier, at) {
+        if (remember { hasCamera(ctx) }) Link("Naskenovať QR kód", onClick = scan)
+        Link("Zadať adresu ručne", onClick = address)
+    }
+}
+
 /** Prepínač pohľadu. */
 @Composable
 private fun Views(deep: Boolean) = Row(Modifier.selectableGroup()) {
@@ -252,13 +280,13 @@ private fun Views(deep: Boolean) = Row(Modifier.selectableGroup()) {
 
 /** Plocha v 3D: scéna a pod ňou (na šírku vedľa nej) stav siete. */
 @Composable
-private fun Deep(ui: Ui, seen: Boolean, modifier: Modifier, gateTop: (Float) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, tap: (String, String) -> Unit) {
+private fun Deep(ui: Ui, seen: Boolean, modifier: Modifier, gateTop: (Float) -> Unit, toggle: () -> Unit, open: (Panel) -> Unit, address: () -> Unit, scan: () -> Unit, tap: (String, String) -> Unit) {
     val latest by rememberUpdatedState(tap)          // scéna prežije prekreslenie, reakcia musí byť vždy aktuálna
     val scene = remember { movableContentOf<Ui, Boolean, Modifier> { u, run, m -> Space3D(u, run, m) { what, id -> latest(what, id) } } }
     @Composable fun words() {
         Say(ui, Modifier, open)
         if (ui.devices.isEmpty() && (ui.status == Status.ON || ui.status == Status.OFF)) T(nobody(ui), Modifier.padding(top = 6.dp), size = 15, color = th.soft, align = TextAlign.Center)
-        Link("Zadať adresu ručne", onClick = address)
+        ByHand(Modifier, Arrangement.Center, address, scan)
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val tall = maxHeight

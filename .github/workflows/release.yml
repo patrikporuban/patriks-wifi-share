@@ -56,7 +56,7 @@ jobs:
 
       - name: Testy
         run: |
-          foreach ($t in 'ui', 'page', 'ftps') {
+          foreach ($t in 'ui', 'page', 'ftps', 'app14') {
             python tests/test_$t.py
             if ($LASTEXITCODE) { throw "Test $t neprešiel" }
           }
@@ -90,7 +90,7 @@ jobs:
           java-version: '21'
 
       - name: Testy
-        run: sh gradlew --no-daemon :engine:test
+        run: sh gradlew --no-daemon :engine:test :app:testDebugUnitTest
 
       - name: Zostaviť a podpísať appku
         env:

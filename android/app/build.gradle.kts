@@ -61,4 +61,12 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.activity:activity-compose:1.13.1")
+    // Skenovanie QR kódu: obraz z kamery a jeho čítanie priamo v telefóne, bez služieb Google.
+    val camera = "1.7.0"
+    implementation("androidx.camera:camera-core:$camera")
+    implementation("androidx.camera:camera-camera2:$camera")
+    implementation("androidx.camera:camera-lifecycle:$camera")
+    implementation("androidx.camera:camera-compose:$camera")
+    implementation("com.google.zxing:core:3.6.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -28,7 +28,10 @@ import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class App : Application() { override fun onCreate() { super.onCreate(); Core.init(this) } }
+class App : Application() {
+    override fun onCreate() { super.onCreate(); Core.init(this) }
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND) Thumbs.clear() }
+}
 
 enum class Status { OFF, STARTING, ON, OFFLINE, NEW, DENIED, ERROR }
 
@@ -39,12 +42,18 @@ data class Device(val key: String, val fp: String?, val name: String, val kind: 
 /** Riadok prehľadu prenosov. Bez [id] ide o to, čo si druhé zariadenie robí samo. */
 data class Move(val key: String, val id: String?, val run: Boolean, val write: Boolean, val title: String, val who: String, val percent: Int?, val rate: Long, val left: Long)
 data class Log(val time: Long, val kind: String, val text: String)
+/** Prijatý text. Žije len v pamäti, nikam sa nezapisuje. */
+class Note(val id: Long, val who: String, val text: String) { val links = links(text) }
 
 data class Ui(
     val status: Status = Status.STARTING, val armed: Boolean = false, val wifi: Boolean = false, val netName: String? = null, val address: String? = null,
     val folders: List<Folder> = emptyList(), val devices: List<Device> = emptyList(), val pairing: PairView? = null,
     val transfers: List<TransferView> = emptyList(), val log: List<Log> = emptyList(), val name: String = "", val look: Look = Look(),
     val moves: List<Move> = emptyList(), val shareLook: Boolean = true, val find: Boolean = true, val byName: Boolean = false, val networks: Map<String, Boolean> = emptyMap(), val view3d: Boolean = false,
+    /** Prepája sa kódom QR. */
+    val byCode: Boolean = false,
+    /** Upozorňovanie na novú verziu a jej číslo, ak vyšla. */
+    val news: Boolean = true, val newer: String? = null,
 )
 
 /** Stav appky. Všetko mení jedno vlákno [work], obrazovka číta hotovú snímku [ui]. */
@@ -60,6 +69,13 @@ object Core {
     /** Ohlasovanie a hľadanie cez mDNS. Nastavenie len tohto telefónu. */
     private var find = true
     private var view3d = false
+    private var byCode = false
+    private var news = true
+    private var newsAt = 0L
+    private var newest: String? = null
+    private var newsRuns = false
+    private var newsLook = 0L
+    private var installed: String? = null
     /** Len ak ho používateľ sám zmenil. */
     private var ownName: String? = null
     private var paired: List<Paired> = emptyList()
@@ -70,10 +86,10 @@ object Core {
 
     private var visible = false
     private var armed = false
-    private var wifis: List<Wifi> = emptyList()
+    @Volatile private var wifis: List<Wifi> = emptyList()
     /** Sieť potvrdená používateľom. Platí len dovtedy, kým sa telefón neodpojí. */
     private var confirmed: Network? = null
-    private var serving: Wifi? = null
+    @Volatile private var serving: Wifi? = null
     private var asked: Network? = null
     private var status = Status.STARTING
     private var offlineSince = 0L
@@ -84,6 +100,9 @@ object Core {
     private val fresh = java.util.concurrent.ConcurrentLinkedQueue<String>()
     /** Krátka správa pre obrazovku, tá ju po ukázaní zmaže. */
     var notice by mutableStateOf<String?>(null)
+    /** Prijaté texty, najstarší prvý. */
+    var notes by mutableStateOf<List<Note>>(emptyList()); private set
+    private var noteId = 0L
     private val seen = HashMap<String, Pair<Move, Long>>()
     private var wake: PowerManager.WakeLock? = null
     private var fast: WifiManager.WifiLock? = null
@@ -99,9 +118,12 @@ object Core {
             node = Node(identity, object : Store {
                 override fun load() = paired
                 override fun save(list: List<Paired>) { work.execute { paired = list; save(); refresh() } }
-            }, saved.text("ownName")?.also { ownName = it } ?: deviceName(), "android", socket = ::wifiSocket) { e -> work.execute { on(e) } }
+            }, saved.text("ownName")?.also { ownName = it } ?: deviceName(), "android", socket = ::wifiSocket,
+                thumbs = { fs, path, max -> Pictures.make(ctx, inboxDir, fs, path, max) },
+                lan = { (serving ?: wifis.firstOrNull())?.let { it.ip to it.prefix } }) { e -> work.execute { on(e) } }
             node.look = Look.parse(saved.child("look"), Look(), Long.MAX_VALUE / 2) ?: Look()
             node.shareLook = saved.bool("shareLook") != false
+            installed = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: PackageManager.NameNotFoundException) { null }
             discovery = Discovery(ctx, work) { node.nearby = it; refresh() }
             watch = WifiWatch(ctx) { list -> work.execute { wifis = list; apply() } }
             status = Status.OFF
@@ -151,6 +173,9 @@ object Core {
         byName = o.bool("byName") == true
         find = o.bool("find") != false
         view3d = o.bool("view3d") == true
+        news = o.bool("news") != false
+        newsAt = o.long("newsAt") ?: 0
+        newest = o.text("newest")
         paired = o.objects("paired")?.mapNotNull { p ->
             Paired(p.text("fp") ?: return@mapNotNull null, p.text("cert") ?: "", p.text("name") ?: "", p.text("kind") ?: "", p.long("paired_at") ?: 0, p.text("addr"), p.long("port")?.toInt() ?: 0)
         } ?: emptyList()
@@ -162,7 +187,7 @@ object Core {
         val out = f.startWrite()
         try {
             out.write(Json.bytes(mapOf(
-                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "networks" to networks.toMap(),
+                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "news" to news, "newsAt" to newsAt, "newest" to newest, "networks" to networks.toMap(),
                 "folders" to folders.map { mapOf("id" to it.id, "name" to it.name, "mode" to it.mode.id, "on" to it.on, "tree" to it.tree) },
                 "paired" to paired.map { mapOf("fp" to it.fp, "cert" to it.cert, "name" to it.name, "kind" to it.kind, "paired_at" to it.pairedAt, "addr" to it.addr, "port" to it.port) },
             )))
@@ -265,7 +290,7 @@ object Core {
         watch.start(on && canName())
     }
 
-    fun setVisible(v: Boolean) = run { visible = v; if (status != Status.STARTING) apply() }
+    fun setVisible(v: Boolean) = run { visible = v; if (v) ShareService.cancelNote(app); if (status != Status.STARTING) apply() }
 
     /* ---------- priečinky a vzhľad ---------- */
 
@@ -316,7 +341,33 @@ object Core {
 
     /* ---------- zariadenia a prenosy ---------- */
 
-    fun pair(addr: String, port: Int) = run { node.pair(addr, port) }
+    fun pair(addr: String, port: Int) = run { byCode = false; node.pair(addr, port) }
+    /** Text kódu sa nikam nezapisuje, je v ňom tajomstvo. */
+    fun pairQr(text: String) = run { byCode = true; node.pairQr(text); refresh() }
+
+    /** Pošle text a počká na potvrdenie. Čo druhé zariadenie vie, je známe až po pozdrave. */
+    fun sendText(fp: String, text: String) {
+        if ("note" !in node.can(fp)) node.list(fp, "")
+        node.note(fp, text)
+    }
+    fun closeNotes(all: Boolean) = run { notes = if (all) emptyList() else notes.drop(1) }
+
+    fun setNews(on: Boolean) = run { news = on; save(); refresh() }
+
+    /** Najviac raz za deň, aj keď sa to nepodarí, a len keď sa používateľ na appku pozerá. */
+    private fun askNews() {
+        val now = System.currentTimeMillis()
+        if (!news || !visible || newsRuns || now - newsLook in 0 until 60_000 || !due(now, newsAt)) return
+        newsLook = now
+        val net = News.network(app) ?: return
+        newsRuns = true
+        newsAt = now
+        save()
+        Thread({
+            val tag = News.latest(net)
+            work.execute { newsRuns = false; if (tag != null) { newest = newer(tag, "0.0.0"); save() }; refresh() }
+        }, "news").apply { isDaemon = true }.start()
+    }
 
     fun download(fp: String, paths: List<String>) = run {
         ShareService.start(app)
@@ -372,8 +423,14 @@ object Core {
     private fun on(e: Event) {
         when (e) {
             is Event.LookChanged -> save()
-            is Event.PairRequest -> { sound("network"); if (!visible) ShareService.askPair(app, e.name) }
-            is Event.PairedWith -> { ShareService.cancelPair(app); sound("join"); note("login", "Prepojené: ${e.name}") }
+            is Event.PairRequest -> { byCode = false; sound("network"); if (!visible) ShareService.askPair(app, e.name) }
+            is Event.PairedWith -> { ShareService.cancelPair(app); sound("join"); note("login", "Prepojené: ${e.name}"); if (byCode) { byCode = false; notice = "Prepojené: ${e.name}" } }
+            is Event.Note -> {
+                notes = (notes + Note(++noteId, e.name, e.text)).takeLast(20)
+                sound("join")
+                note("login", "Text od: ${e.name}")
+                if (!visible) ShareService.tellNote(app, e.name)
+            }
             is Event.Unpaired -> note("login", "Zrušené prepojenie: ${e.name}")
             is Event.Activity -> when (e.kind) {
                 "login" -> { sound("join"); note("login", "${e.who} sa pripája") }
@@ -396,6 +453,7 @@ object Core {
         if (status == Status.STARTING) return
         if (offlineSince != 0L && System.currentTimeMillis() - offlineSince > 10 * 60_000) { armed = false; apply() }     // čakať na Wi-Fi donekonečna nemá zmysel
         locks(busy())
+        askNews()
         // Bez toho by sa prijaté fotky v Galérii ukázali až po náhodnom prehľadaní úložiska.
         if (fresh.isNotEmpty()) MediaScannerConnection.scanFile(app, generateSequence { fresh.poll() }.take(500).toList().toTypedArray(), null, null)
         if (visible || ShareService.running) refresh()
@@ -453,7 +511,8 @@ object Core {
         val known = node.paired().map { it.fp.take(16) }.toSet()
         val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, "Ťuknutím prepojíš", null, false, false, null, it.addr, it.port) }
         ui = Ui(status, armed, net != null, net?.name, serving?.let { it.ip.hostAddress + (node.port?.takeIf { p -> p != 2122 }?.let { p -> ":$p" } ?: "") }, folders.toList(),
-            mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap(), view3d)
+            mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap(), view3d,
+            byCode, news, if (news) newer(newest, installed) else null)
         ShareService.update(app, ui)
     }
 }

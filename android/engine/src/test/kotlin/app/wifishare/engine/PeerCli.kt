@@ -32,6 +32,7 @@ class FolderStore(private val home: File) : Store {
 /**
  * Skúšobný protivník na PC. Párovanie potvrdzuje sám, preto patrí len do testov.
  * serve <home> <ip> <port> <sekundy> <režim=priečinok…> | pair <home> <ip> <port> | list <home> <path>
+ * note <home> <text> | thumb <home> <path> <súbor> [max] | find <home> <path> <text> | qr <home> <text kódu> [vlastná ip]
  * rpc <home> <meno> | get <home> <dest> <path…> | put <home> <dir> <file…>
  */
 fun main(a: Array<String>) {
@@ -39,11 +40,13 @@ fun main(a: Array<String>) {
     val home = File(a[1])
     val store = FolderStore(home)
     lateinit var node: Node
-    node = Node(store.identity(), store, "Kotlin", "android") { e ->
+    val own = InetAddress.getByName(if (a[0] == "qr") a.getOrElse(3) { "127.0.0.1" } else "127.0.0.1")
+    node = Node(store.identity(), store, "Kotlin", "android", thumbs = ::pictureOf, lan = { own to 24 }) { e ->
         when (e) {
             is Event.PairRequest -> { println("code ${node.pairView()?.code}"); node.answer(true, node.pairView()?.code ?: "") }
             is Event.PairedWith -> println("paired ${e.name}")
             is Event.Activity -> println("${e.kind} ${e.file ?: ""}")
+            is Event.Note -> println("note ${e.name}: ${e.text}")
             is Event.LookChanged -> println("look ${e.look}")
             else -> {}
         }
@@ -54,8 +57,8 @@ fun main(a: Array<String>) {
             println("serving ${node.fp} ${node.port}")
             Thread.sleep(a[4].toLong() * 1000)
         }
-        "pair" -> {
-            node.pair(a[2], a[3].toInt())
+        "pair", "qr" -> {
+            if (a[0] == "qr") node.pairQr(a[2]) else node.pair(a[2], a[3].toInt())
             val end = System.currentTimeMillis() + 20_000
             var said = false
             while (System.currentTimeMillis() < end) {
@@ -66,6 +69,9 @@ fun main(a: Array<String>) {
             }
         }
         "list" -> node.list(node.paired()[0].fp, a.getOrElse(2) { "" }).forEach { println("${it.name}\t${it.dir}\t${it.size}\t${it.mtime}\t${it.mode}") }
+        "note" -> node.note(node.paired()[0].fp, a[2])
+        "thumb" -> File(a[3]).writeBytes(node.thumb(node.paired()[0].fp, a[2], a.getOrElse(4) { "256" }.toInt()))
+        "find" -> node.find(node.paired()[0].fp, a[2], a[3]).let { r -> r.items.forEach { println("${it.name}\t${it.dir}\t${it.size}\t${it.mtime}\t${it.mode}") }; println("cut ${r.cut}") }
         else -> {
             val fp = node.paired()[0].fp
             val t0 = System.nanoTime()

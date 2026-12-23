@@ -377,7 +377,10 @@ const Space = (() => {
     tags.addEventListener("pointerout", () => { hover = null; }); tags.addEventListener("focusin", () => { stir(500); wake(); });
     byId("gate").addEventListener("pointerenter", () => { stir(500); wake(); }); document.addEventListener("visibilitychange", wake);
   }
+  // Ťahanie súborov nad scénou: čo je pod bodom okna (["peer", odtlačok] a podobne) a ktoré zariadenie sa má zdvihnúť, ako keď naň ukazuje myš.
+  let aimed = null; const at = (x, y) => hit({ clientX: x, clientY: y })?.act || null;
+  function aim(key) { const n = (key && nodes.get("d" + key)) || null; if (n === aimed) return; if (n || hover === aimed) hover = n; aimed = n; stir(600); wake(); }
   // posunie animáciu bez čakania, používajú to testy a obrázky do popisu
   function advance(sec) { if (!on || !col) return; for (let i = 0; i < sec * 60; i++) { t += 1 / 60; step(1 / 60); } draw(); }
-  return { show, sync, wake, advance, still, get on() { return on; }, get broken() { return broken; }, stats: () => ({ nodes: nodes.size, gate, power, links: [...nodes.values()].filter((n) => n.link === 1).length, t }) };
+  return { show, sync, wake, advance, still, at, aim, get on() { return on; }, get broken() { return broken; }, stats: () => ({ nodes: nodes.size, gate, power, links: [...nodes.values()].filter((n) => n.link === 1).length, t }) };
 })();

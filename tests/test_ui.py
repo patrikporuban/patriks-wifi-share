@@ -406,6 +406,19 @@ class AppApi(Case):
         page = (Path(self.app.HERE) / "ui" / "index.html").read_text("utf-8")
         used = set(re.findall(r"\bapi\.(\w+)\(", page)) | set(re.findall(r'\bcall\("(\w+)"', page))
         self.assertEqual([n for n in sorted(used) if not hasattr(self.app.Api, n)], [])
+        mock_api = page[page.index("function mockApi()"):page.index("function boot(")]
+        self.assertEqual([n for n in sorted(used) if not re.search(rf"\b{n}:", mock_api)], [], "ukážka v prehliadači pozná každú funkciu")
+
+    def test_demo_has_every_state_key(self):
+        page = (Path(self.app.HERE) / "ui" / "index.html").read_text("utf-8")
+        demo = page[page.index("let demo = {"):page.index("const demoFiles")]
+        self.assertEqual([k for k in self.ctl.state() if not re.search(rf"\b{k}:", demo)], [])
+
+    def test_page_uses_no_outside_address(self):
+        """Okno nič nenačítava z internetu a adresu stránky s verziou otvára len app.py."""
+        for name in ("index.html", "space.js"):
+            text = (Path(self.app.HERE) / "ui" / name).read_text("utf-8").split("ukážka v prehliadači")[0]
+            self.assertEqual(set(re.findall(r"https?://[\w.]+", text)), {"http://www.w3.org"} if name == "index.html" else set())
 
 
 class MeterTest(unittest.TestCase):

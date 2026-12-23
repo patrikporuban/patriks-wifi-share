@@ -17,12 +17,13 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conformance as cf  # noqa: E402
 import ref_peer as rp  # noqa: E402
-from conformance import T0, Partner, Skip, begin, code_of, expect_close, until  # noqa: E402
+from conformance import T0, Partner, Skip, able, begin, code_of, events, expect_close, png, until  # noqa: E402
 from ref_peer import Client, Closed, Home, PeerError, decided  # noqa: E402
 
 WIN = os.name == "nt"
@@ -1052,6 +1053,294 @@ def _(t):
         left = {f.name: f.read_bytes() for f in Path(box).iterdir()}
         assert b"moje dolezite" in left.values(), f"pôvodný súbor je preč: {left}, {got['state']}"
         return f"stav {got['state']}, súbory {sorted(left)}"
+
+
+# --- 11. Voliteľné schopnosti --------------------------------------------------------------------------------------
+
+@attack("11", "anonymné spojenie: note, thumb a find sú unpaired, pair s dôkazom bez kódu rejected")
+def _(t):
+    share = next((n for n in t.names.values() if n), "x")
+    with t.anon() as c:
+        for q in ({"op": "note", "text": "zlo"}, {"op": "note"}, {"op": "thumb", "path": share + "/a.jpg", "max": 256}, {"op": "thumb"},
+                  {"op": "find", "path": "", "text": "a"}, {"op": "find", "path": share, "text": "a"}, {"op": "qr"}, {"op": "qr_start"}):
+            code_of(lambda: c.ask(q), "unpaired")
+    if t.node:
+        assert not any(d["text"] == "zlo" for k, d in t.node.rpc("@events") if k == "note")
+        t.source()
+        h = fresh(t, "bezkodu")
+
+        def refused():
+            with t.anon(h, source="127.0.0.244") as c:
+                c.c.send({"op": "pair", "cert": rp.base64.b64encode(h.cert).decode(), "proof": "00" * 32})
+                got = c.c.json()
+                if got == {"err": "busy"}:              # pauza po predošlej skúške
+                    return time.sleep(0.3)
+                assert got == {"err": "rejected"}, got
+                assert not expect_close(c)
+                return True
+        until(refused, 7, "rejected a koniec")
+
+
+def log_of(t):
+    return (t.tmp / "node.log").read_bytes().decode("utf-8", "replace")
+
+
+@attack("11", "QR: zlý dôkaz kód spotrebuje, správny potom neprejde, platia pauzy ako pri čísliciach", node=True)
+def _(t):
+    for bad in ("00" * 32, "", 5, None, "x" * 100_000, ["a"], "ž", "upper"):
+        h, text, src = fresh(t, "zlydokaz"), None, t.source()
+        text = t.node.qr_start()["text"]
+        if bad == "upper":
+            bad = rp.proof_of(rp.parse_qr(text)[3], h.fp, t.fp).upper()
+        code_of(lambda: rp.pair_qr(text, h, proof=5 if bad is None else bad, source=src), "rejected")
+        t.failed()
+        for ip in (src, "127.0.0.245"):         # každá adresa má pauzu, aj číslice
+            code_of(lambda: rp.pair_qr(text, h, source=ip), "busy")
+            with t.anon(h, source=ip) as c:
+                code_of(lambda: begin(c, h), "busy")
+        if bad == "":
+            time.sleep(5.3)
+            code_of(lambda: rp.pair_qr(text, h, source="127.0.0.246"), "rejected")      # pauza prešla, kód už neplatí
+            code_of(lambda: rp.pair_qr(text, h, source=src), "busy")                    # táto adresa čaká 30 s
+        assert not any(p["fp"] == h.fp for p in t.node.paired())
+        secret = text.rpartition(":")[2]
+        assert secret not in log_of(t) and secret not in json.dumps(t.node.rpc("@events"))
+
+
+@attack("11", "QR: dôkaz iného zariadenia ani použitý kód nikoho neprepojí", node=True)
+def _(t):
+    me, victim, src = fresh(t, "zlodej"), fresh(t, "obet"), t.source()
+    text = t.node.qr_start()["text"]
+    secret = rp.parse_qr(text)[3]
+    # zlodej odpočul dôkaz obete, ale posiela vlastný certifikát
+    code_of(lambda: rp.pair_qr(text, me, proof=rp.proof_of(secret, victim.fp, t.fp), source=src), "rejected")
+    t.failed()
+    src = t.source()
+    text = t.node.qr_start()["text"]
+    assert rp.pair_qr(text, victim, source=src) == t.fp
+    for h in (me, victim):
+        code_of(lambda: rp.pair_qr(text, h, source=src), "rejected")
+    assert not any(p["fp"] == me.fp for p in t.node.paired())
+    # certifikát, od ktorého nemá kľúč: uloží sa, ale prihlásiť sa ním nedá
+    try:
+        Client(t.addr, t.port, me, t.fp).close()
+        raise AssertionError("zlodej je dnu")
+    except Closed:
+        t.node.unpair(victim.fp)
+
+
+@attack("11", "QR: ten istý kód z viacerých spojení naraz pustí najviac jedno", node=True)
+def _(t):
+    t.source()
+    text, homes, res = t.node.qr_start()["text"], [fresh(t, "naraz") for _ in range(4)], []
+    gate = threading.Barrier(4)
+
+    def go(h, i):
+        gate.wait(10)
+        try:
+            res.append(rp.pair_qr(text, h, source=f"127.0.0.{225 + i}"))
+        except (PeerError, Closed) as exc:
+            res.append(getattr(exc, "code", "closed"))
+    ts = [threading.Thread(target=go, args=(h, i)) for i, h in enumerate(homes)]
+    [x.start() for x in ts]
+    [x.join(20) for x in ts]
+    assert len(res) == 4 and res.count(t.fp) == 1, res
+    for h in homes:
+        t.node.unpair(h.fp)
+
+
+@attack("11", "QR: zlý alebo vlastný certifikát s dôkazom: badrequest alebo rejected", node=True)
+def _(t):
+    t.source()
+    h = fresh(t, "zlycert")
+    for i, (cert, want) in enumerate(((b"smeti", "badrequest"), (t.anon().server_cert, "rejected"))):
+        code_of(lambda: rp.pair_qr(t.node.qr_start()["text"], h, cert=cert, source=f"127.0.0.{230 + i}"), want)
+    t.node.qr_stop()
+    t.failed()
+
+
+@attack("11", "note: záplava z viacerých spojení neprejde cez 20, text nie je v zázname ani v aktivite", node=True)
+def _(t):
+    h, mark = fresh(t, "zaplava"), f"tajomstvo{secrets.token_hex(8)}"
+    t.source()
+    rp.pair_qr(t.node.qr_start()["text"], h)
+    ok = []
+
+    def go():
+        try:
+            with Client(t.addr, t.port, h, t.fp) as c:
+                able(c, "note")
+                for _ in range(15):
+                    try:
+                        c.ask({"op": "note", "text": mark})
+                        ok.append(1)
+                    except PeerError as exc:
+                        assert exc.code == "busy", exc.code
+        except Closed:
+            pass
+    ts = [threading.Thread(target=go) for _ in range(6)]
+    [x.start() for x in ts]
+    [x.join(20) for x in ts]
+    assert len(ok) == len(events(t, "note", h.fp)) == 20, (len(ok), len(events(t, "note", h.fp)))
+    assert mark not in log_of(t)
+    assert not any(mark in json.dumps(d) for k, d in t.node.rpc("@events") if k != "note")
+    for f in (t.tmp / "node").rglob("*"):
+        assert not f.is_file() or mark.encode() not in f.read_bytes(), f"text je na disku v {f.name}"
+    t.node.unpair(h.fp)
+
+
+@attack("11", "thumb a find s cestou von zo zdieľania a so zakázaným menom")
+def _(t):
+    full, n = t.share("full"), 0
+    with t.client() as c:
+        ops = [q for q in ({"op": "thumb", "max": 256}, {"op": "find", "text": "a"}) if q["op"] in c.info.get("can", ())]
+        if not ops:
+            raise Skip("nevie thumb ani find")
+        for p in escapes(t, full):
+            for q in ops:
+                data = json.dumps({**q, "path": p}).encode()
+                c.c.raw(struct.pack(">cI", b"J", len(data)) + data)
+                try:
+                    code_of(c.answer, "badpath", "notfound")
+                except AssertionError as exc:
+                    raise AssertionError(f"{q['op']} {p!r:.90}: {exc}") from None
+                n += 1
+    return f"{n} požiadaviek"
+
+
+@attack("11", "thumb a find cez odkaz von: nič neprezradia, do odkazov find nevstúpi", node=True)
+def _(t):
+    d = t.dir("full", "odkazy11")
+    here = t.disk(d)
+    (t.tmp / "obrazky").mkdir(exist_ok=True)
+    (t.tmp / "obrazky" / "tajny.png").write_bytes(png(30, 30))
+    (here / "dnu").mkdir()
+    (here / "dnu" / "moj.png").write_bytes(png(30, 30))
+    junction(t.tmp / "obrazky", here / "von")
+    junction(str(here / "dnu").removeprefix("\\\\?\\"), here / "sem")      # s predponou by odkaz nefungoval
+    with t.client() as c:
+        if "thumb" in c.info["can"]:
+            code_of(lambda: c.thumb(d + "/von/tajny.png"), "badpath", "notfound")
+            assert c.thumb(d + "/dnu/moj.png") and c.thumb(d + "/sem/moj.png")
+        code_of(lambda: c.find(d + "/von", "tajny"), "badpath", "notfound")
+        assert c.find(d, "tajny")[0] == c.find("", "tajny")[0] == c.find(d, "von")[0] == c.find(d, "sem")[0] == []
+        assert [i["name"] for i in c.find(d, "moj")[0]] == ["dnu/moj.png"]
+
+
+@attack("11", "thumb: bomba, klamlivé rozmery a formáty navyše sú notfound a pamäť nerastie", node=True)
+def _(t):
+    d = t.dir("full", "bomba")
+    press = zlib.compressobj(9)
+    zeros = b"".join(press.compress(bytes(1 << 20)) for _ in range(50)) + press.flush()
+    webp = b"VP8X" + struct.pack("<I", 10) + b"\0" * 4 + b"\xff\xff\xff" * 2 + b"VP8 " + struct.pack("<I", 8) + bytes(8)
+    files = {"400mpx.png": png(20000, 20000, zeros, 1, 0), "4gpx.png": png(65535, 65535, zeros, 1, 0), "100mpx+.png": png(10001, 10000, zeros, 1, 0),
+             "malo dat.png": png(5000, 5000, zlib.compress(b"x")), "nula.png": png(0, 0, b""),
+             "platno.webp": b"RIFF" + struct.pack("<I", len(webp) + 4) + b"WEBP" + webp,
+             "a.gif": b"GIF89a\xff\xff\xff\xff\0\0\0,\0\0\0\0\xff\xff\xff\xff\0\x08\x01\0\0;",
+             "a.bmp": b"BM" + struct.pack("<IIIIiiHHIIiiII", 100, 0, 54, 40, 60000, 60000, 1, 24, 0, 0, 0, 0, 0, 0),
+             "a.eps": b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\n%%EndComments\nshowpage\n",
+             "a.svg": b'<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///C:/Windows/win.ini"/></svg>', "a.png": b"P6 30 30 255 " + bytes(2700)}
+    with t.client(timeout=30) as c:
+        able(c, "thumb")
+        c.put(d, [("ok.png", png(300, 300), T0)] + [(n, b, T0) for n, b in files.items()])
+        assert c.thumb(d + "/ok.png")
+        before = t.node.rpc("@mem")
+        for n in files:
+            for longest in (64, 512):
+                try:
+                    code_of(lambda: c.ask({"op": "thumb", "path": f"{d}/{n}", "max": longest}), "notfound")
+                except AssertionError as exc:
+                    raise AssertionError(f"{n}: {exc}") from None
+        grown = t.node.rpc("@mem") - before
+        assert grown < 150, f"pamäť +{grown} MB"
+        assert c.thumb(d + "/ok.png")
+    return f"pamäť +{grown} MB"
+
+
+@attack("11", "find so zvláštnym textom: žiadne vzory, žiadny pád, žiadne skryté mená")
+def _(t):
+    d = t.dir("full", "vzory")
+    with t.client() as c:
+        able(c, "find")
+        c.put(d, [("a[b](c)+.txt", b"1", T0), ("obyč.txt", b"2", T0)])
+        cf.broken_put(t, d, "tajny.bin", b"x" * 1000, 400)
+        for text, want in (("[b](", 1), (".*", 0), ("?", 0), ("(" * 100, 0), ("\0", 0), ("..", 0), ("\\", 0), ("/", 0), ("%", 0), ("\n", 0),
+                           ("\u202e", 0), ("🇸🇰" * 25, 0), (".wfs-", 0), (".part", 0), (" ", 0)):
+            got, cut = c.find(d, text)
+            assert len(got) == want and not cut, (text, got)
+        for q in ({"text": "\ud800"}, {"text": "a\ud800"}, {"text": "\u0301"}):          # nič nehľadá alebo nič nenájde, spojenie žije
+            data = json.dumps({"op": "find", "path": d, **q}).encode()
+            c.c.raw(struct.pack(">cI", b"J", len(data)) + data)
+            try:
+                c.answer()
+            except PeerError as exc:
+                assert exc.code == "badrequest", exc.code
+        for q in ({"text": {"a": 1}}, {"text": True}, {"text": "x" * 900_000}, {}):
+            code_of(lambda: c.ask({"op": "find", "path": d, **q}), "badrequest")
+        code_of(lambda: c.ask({"op": "find", "text": "a", "path": 5}), "badrequest", "badpath")
+        assert c.list(d)
+
+
+@attack("11", "server klame v náhľade: veľkosť, dáta aj obsah; klient ho nepustí ďalej", node=True)
+def _(t):
+    dat = lambda b: struct.pack(">cI", b"D", len(b)) + b
+    jpg, done = b"\xff\xd8\xff\xe0" + bytes(100), {"done": True}
+    bad = {"priveľa": ({"size": 262_145}, dat(bytes(262_145)), done), "obrovské": ({"size": 1 << 62},), "nula": ({"size": 0}, done), "záporné": ({"size": -1},),
+           "text": ({"size": "104"}, dat(jpg), done), "true": ({"size": True}, dat(b"x"), done), "bez size": ({}, dat(jpg), done),
+           "viac": ({"size": 104}, dat(jpg + b"x"), done), "menej": ({"size": 105}, dat(jpg), done), "J namiesto D": ({"size": 104}, done, done),
+           "nie JPEG": ({"size": 13}, dat(b"<script>alert"), done), "bez done": ({"size": 104}, dat(jpg), {}), "chyba": ({"err": "<b>"},)}
+    with Partner(t, "nahlady") as p:
+        p.write("a.jpg", b"x")
+        p.srv.thumbs = lambda *a: jpg
+        assert t.node.thumb(p.fp, "Fotky/a.jpg")
+        for name, steps in bad.items():
+            def play(c, q):
+                for s in steps:
+                    c.raw(s) if isinstance(s, bytes) else c.send(s)
+                raise Closed("koniec")
+            p.srv.op_thumb = play
+            try:
+                got = t.node.thumb(p.fp, "Fotky/a.jpg")
+            except PeerError:
+                continue
+            raise AssertionError(f"{name}: prešlo {got!r:.60}")
+        assert t.node.list(p.fp, "")
+
+
+@attack("11", "server klame v hľadaní a v can: zlé mená vypadnú, nekonečný zoznam skončí", node=True)
+def _(t):
+    with Partner(t, "hladanie") as p:
+        names = ["ok/dobry", "../x", "a/../b", "/a", "C:/x", "a\\b", "", "nul", 5, None, "x\0"] if WIN else ["ok/dobry", "../x", "a/../b", "/a", "", 5, None, "x\0"]
+        p.srv.op_find = lambda c, q: c.send({"items": [item(n) for n in names], "more": False, "cut": "áno"})
+        try:
+            assert t.node.find(p.fp, "Fotky", "a") == {"items": [item("ok/dobry")], "cut": False}
+        except PeerError:
+            assert t.kind == "ref"              # referenčný klient odmietne celý zoznam
+        p.srv.op_find = lambda c, q: [c.send({"items": [item(f"{n}-{i}") for i in range(500)], "more": n < 9}) for n in range(10)]
+        if t.kind == "fast":
+            got = t.node.find(p.fp, "Fotky", "a")
+            assert len(got["items"]) == 500 and got["cut"] is True
+
+        def endless(c, q):
+            while True:
+                c.send({"items": [], "more": True})
+        for reply in (endless, lambda c, q: c.send({"items": 5}), lambda c, q: c.send({"cut": True})):
+            p.srv.op_find = reply
+            code_of(lambda: t.node.find(p.fp, "Fotky", "a"))
+        for can in (5, {"note": 1}, "note", [["note"], None, 1 << 80], ["<b>"] * 5000):
+            p.srv.can, p.srv.thumbs = [], None
+            real = p.srv._talk
+
+            def talk(c, can=can):
+                send = c.send
+                c.send = lambda o: send({**o, "can": can} if "paired" in o else o)
+                real(c)
+            p.srv._talk = talk
+            for c in list(p.srv.live):
+                c.close()
+            code_of(lambda: t.node.note(p.fp, "ahoj"), "unsupported")
+            assert next(x for x in t.node.paired() if x["fp"] == p.fp)["can"] == []
+            p.srv._talk = real
 
 
 if __name__ == "__main__":

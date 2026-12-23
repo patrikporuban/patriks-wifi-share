@@ -7,9 +7,11 @@
 import base64
 import ctypes
 import hashlib
+import io
 import ipaddress
 import itertools
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -29,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "wifishare"))
 import fast  # noqa: E402
 import identity  # noqa: E402
+import ref_peer as rp  # noqa: E402
 import mdns  # noqa: E402
 from fast import Closed, FastError, FastNode  # noqa: E402
 
@@ -228,6 +231,38 @@ class Vectors(unittest.TestCase):
         self.assertEqual(fast.pair_commit(na), v["commit"])
         self.assertEqual(fast.pair_code(v["fpA"], v["fpB"], na, nb), v["code"])
         self.assertEqual(fast.part_name(p["peer_fp"], p["target"], p["size"], p["mtime"]), p["name"])
+        self.assertEqual(fast.qr_proof(bytes.fromhex(v["qr"]["secret"]), v["fpA"], v["fpB"]), v["qr"]["proof"])
+
+    def test_texts(self):
+        self.assertEqual(fast.note_text("a\r\n\tb\0\x7f\x9fž"), "a\n\tbž")
+        self.assertEqual(len(fast.note_text("ž" * 32768)), 32768)
+        for bad in ("", "\0\r", "ž" * 32768 + "a", "\ud800", None, 5, b"a"):
+            with self.assertRaises(FastError, msg=repr(bad)[:40]) as c:
+                fast.note_text(bad)
+            self.assertEqual(c.exception.code, "badrequest")
+        for a, b in (("ŽLTÝ Kôň", "zlty kon"), ("straße", "STRASSE"), ("İstanbul", "istanbul"), ("Ａ" + "e\u0301", "Ａe"), ("ABC", "abc")):
+            self.assertEqual(fast.fold(a), fast.fold(b))
+        self.assertEqual(fast._abilities(["qr", "x", 5, None, ["note"], "note", "note"]), ["note", "qr"])
+        self.assertEqual([fast._abilities(v) for v in (None, "note", {"note": 1}, 5)], [[]] * 4)
+
+    def test_without_pillow(self):
+        """Bez Pillow sa jadro načíta, beží a náhľady len neohlási. S Pillow ho pri načítaní neťahá."""
+        code = """if 1:
+            import sys, pathlib, ipaddress
+            sys.path[:0] = sys.argv[1:3]
+            if sys.argv[4] == "bez":
+                sys.modules["PIL"] = None
+            import fast
+            assert not sys.modules.get("PIL")
+            n = fast.FastNode(pathlib.Path(sys.argv[3]), "X")
+            n.start("127.0.0.1", ipaddress.ip_network("127.0.0.0/8"), 0, [], advertise=False)
+            print(",".join(n._about()["can"]))
+            n.stop()"""
+        for how, want in (("bez", "note,find,qr"), ("s", "note,thumb,find,qr")):
+            with tempfile.TemporaryDirectory(dir=os.environ.get("WFS_TEST_DIR"), ignore_cleanup_errors=True) as d:
+                got = subprocess.run([sys.executable, "-c", code, str(HERE.parent / "wifishare"), str(HERE), d, how],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(got.stdout.strip(), want, got.stderr)
 
     def test_paths(self):
         for good in ("a", "a/b.txt", "žltý kôň/á", "a.b.c", "COM", "COM10", "console", "NULA.txt", "x" * 255, "🙂",
@@ -896,6 +931,286 @@ class Look(Base):
         self.assertEqual(until(lambda: self.b.kinds("look"))[-1]["theme"], "forest")
 
 
+class Extra(Files):
+    """Časť 11 protokolu medzi dvoma uzlami. Skúšky z Files sa tu znova nespúšťajú."""
+
+    def picture(self, name, image, **kw):
+        path = self.b.disk["Čítanie"] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.save(path, **kw)
+        return f"Čítanie/{name}"
+
+    def thumb(self, path, size=256):
+        from PIL import Image
+        return Image.open(io.BytesIO(self.a.node.thumb(self.peer, path, size)))
+
+    def test_abilities(self):
+        a, b, every = self.a.node, self.b.node, list(fast.CAN)
+        self.assertEqual((a.paired()[0]["can"], b.paired()[0]["can"]), (every, every))
+        file = self.a.home / "paired.json"
+        stored = json.loads(file.read_text("utf-8"))
+        self.assertEqual(stored["devices"][0]["can"], every)
+        for bad in (None, 5, "note", [1, "zle"], {"note": 1}):
+            stored["devices"][0]["can"] = bad
+            file.write_text(json.dumps(stored), "utf-8")
+            self.assertEqual(FastNode(self.a.home, "A").paired()[0]["can"], [])
+        del stored["devices"][0]["can"]                 # súbor zo staršej verzie
+        file.write_text(json.dumps(stored), "utf-8")
+        self.assertEqual(FastNode(self.a.home, "A").paired()[0]["can"], [])
+        with unittest.mock.patch.object(fast, "_pillow", lambda: None):
+            with Raw(b, a) as r:
+                self.assertEqual(r.info["can"], ["note", "find", "qr"])
+                self.assertEqual(r.ask({"op": "thumb", "path": "Čítanie/a.jpg", "max": 256}), {"err": "badrequest"})
+
+    def test_note(self):
+        a, b, text = self.a.node, self.b.node, "https://example.com/tajne"
+        b.NOTE_SPAN = 1.0
+        records = []
+        handler = logging.Handler()
+        handler.emit = lambda r: records.append(r.getMessage())
+        level = fast.log.level
+        fast.log.addHandler(handler)
+        fast.log.setLevel(logging.DEBUG)
+        self.addCleanup(lambda: (fast.log.removeHandler(handler), fast.log.setLevel(level)))
+        a.note(self.peer, text)
+        self.assertEqual(self.b.kinds("note"), [{"fp": a.fp, "name": "Počítač", "text": text}])
+        self.assertTrue(any(d["kind"] == "note" and "Počítač" in d["text"] for d in self.b.kinds("activity")))
+        self.assertNotIn(text, json.dumps(self.b.kinds("activity") + records))
+        for _ in range(19):
+            a.note(self.peer, "x")
+        self.code("busy", a.note, self.peer, "x")
+        self.code("badrequest", a.note, self.peer, "\0")
+        time.sleep(1.1)
+        a.note(self.peer, "x")
+        self.assertEqual(len(self.b.kinds("note")), 21)
+        b.stop()
+        self.code("offline", a.note, self.peer, "x")
+
+    def test_thumb_content(self):
+        from PIL import Image
+        exif = Image.Exif()
+        exif[0x0112], exif[0x010F] = 6, "TAJNY PRISTROJ"        # otočené o 90°, výrobca
+        half = Image.new("RGB", (800, 400), "red")
+        half.paste("blue", (400, 0, 800, 400))
+        path = self.picture("d/o.jpg", half, exif=exif, comment=b"TAJNY KOMENTAR", quality=95)
+        raw = self.a.node.thumb(self.peer, path)
+        self.assertNotIn(b"TAJNY", raw)
+        self.assertNotIn(b"Exif", raw)
+        im = self.thumb(path)
+        self.assertEqual((im.format, im.size, dict(im.getexif())), ("JPEG", (128, 256), {}))
+        self.assertGreater(im.getpixel((64, 20))[0], 200)       # červená polovica je hore
+        self.assertGreater(im.getpixel((64, 236))[2], 200)
+        clear = self.thumb(self.picture("p.png", Image.new("RGBA", (300, 300), (0, 0, 0, 0))))
+        self.assertGreater(min(clear.getpixel((100, 100))), 250, "priehľadné má byť biele")
+        for name, image in (("pal.gif", half.convert("P")), ("sivy.png", Image.new("L", (300, 300), 128)), ("bit.png", Image.new("1", (300, 300), 1)),
+                            ("cmyk.jpg", half.convert("CMYK")), ("w.webp", half), ("b.bmp", half)):
+            self.assertEqual(max(self.thumb(self.picture(name, image)).size), 256, name)
+        deep = self.thumb(self.picture("16.png", Image.new("I;16", (300, 300), 32768)))
+        self.assertAlmostEqual(deep.getpixel((9, 9))[0], 128, delta=4)
+        noise = Image.frombytes("RGB", (700, 700), secrets.token_bytes(700 * 700 * 3))
+        raw = self.a.node.thumb(self.peer, self.picture("sum.png", noise), 512)
+        self.assertLessEqual(len(raw), fast.THUMB_BYTES)
+
+    def test_thumb_refused(self):
+        from PIL import Image
+        a, disk = self.a.node, self.b.disk["Čítanie"]
+        good = self.picture("ok.jpg", Image.effect_noise((900, 900), 60).convert("RGB"))
+        whole = (disk / "ok.jpg").read_bytes()
+        write(disk / "polovica.jpg", whole[:len(whole) // 2])
+        write(disk / "text.jpg", b"ahoj")
+        (disk / "x.jpg").mkdir()
+        shutil.copy(disk / "ok.jpg", disk / "cloud.jpg")
+        ctypes.windll.kernel32.SetFileAttributesW(str(disk / "cloud.jpg"), 0x1000)      # OFFLINE: obsah je len v cloude
+        with open(disk / "velky.jpg", "wb") as f:
+            f.write(whole)
+            f.truncate(fast.THUMB_FILE + 1)
+        for name in ("polovica.jpg", "text.jpg", "x.jpg", "cloud.jpg", "velky.jpg", "nie.jpg"):
+            self.code("notfound", a.thumb, self.peer, f"Čítanie/{name}")
+        for size in (63, 513, "256", None, True):
+            self.code("badrequest", a.thumb, self.peer, good, size)
+        self.code("badpath", a.thumb, self.peer, "Čítanie/../x")
+        self.assertTrue(a.thumb(self.peer, good))
+        self.assertFalse(any(self.b.node._thumbs.values()))
+
+    def test_thumb_limit(self):
+        """Naraz dva na zariadenie, tretí dostane busy. Zdieľanie zrušené počas práce sa už neprezradí."""
+        from PIL import Image
+        path, go, inside = self.picture("a.png", Image.new("RGB", (9, 9))), threading.Event(), []
+
+        def slow(file, longest):
+            inside.append(1)
+            go.wait(10)
+            return b"\xff\xd8\xffx"
+        ask = {"op": "thumb", "path": path, "max": 256}
+        with unittest.mock.patch.object(fast, "make_thumb", slow), Raw(self.b.node, self.a.node) as x, \
+                Raw(self.b.node, self.a.node) as y, Raw(self.b.node, self.a.node) as z:
+            x.wire.send(ask)
+            y.wire.send(ask)
+            until(lambda: len(inside) == 2)
+            self.assertEqual(z.ask(ask), {"err": "busy"})
+            self.b.shares[0].enabled = False
+            self.b.node.set_shares(self.b.shares)
+            go.set()
+            self.assertEqual((x.wire.read(), y.wire.read()), ({"err": "notfound"}, {"err": "notfound"}))
+
+    def slow_disk(self, pause=0.05, folders=400):
+        """Strom, ktorého prejdenie trvá dlho."""
+        for i in range(folders):
+            (self.b.disk["Čítanie"] / f"p{i:03}" / "vnutri").mkdir(parents=True)
+        real = fast.Session._entries
+
+        def entries(session, root, folder, links):
+            if not links:
+                time.sleep(pause)
+            return real(session, root, folder, links)
+        patch = unittest.mock.patch.object(fast.Session, "_entries", entries)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_find_does_not_block(self):
+        """Počas hľadania ide zoznam ďalej. Po čase príde, čo sa stihlo, a „cut“."""
+        a, b = self.a.node, self.b.node
+        self.slow_disk()
+        b.FIND_TIME, out = 1.5, []
+        t = threading.Thread(target=lambda: out.append(a.find(self.peer, "Čítanie", "P00")))
+        t.start()
+        time.sleep(0.3)
+        began = time.monotonic()
+        self.assertEqual(len(a.list(self.peer, "")), 3)
+        self.assertLess(time.monotonic() - began, 0.5)
+        self.assertTrue(t.is_alive())
+        t.join(10)
+        self.assertEqual((len(out[0]["items"]), out[0]["cut"]), (10, True))
+
+    def test_find_queue(self):
+        """Druhé hľadanie čaká na prvé a potom má celý svoj čas."""
+        a = self.a.node
+        self.slow_disk()
+        self.b.node.FIND_TIME, a.SIDE, out = 1.2, 2.0, []
+        ts = [threading.Thread(target=lambda: out.append(a.find(self.peer, "Čítanie", "P00"))) for _ in range(2)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(10)
+        self.assertEqual([(len(o["items"]), o["cut"]) for o in out], [(10, True)] * 2)
+
+    def test_find_stops(self):
+        """Hľadanie skončí, keď klient odíde, keď sa prepojenie zruší alebo keď zdieľanie zmizne."""
+        a, b = self.a.node, self.b.node
+        self.slow_disk()
+        ask = {"op": "find", "path": "Čítanie", "text": "vnutri"}
+        r = Raw(b, a)
+        r.wire.send(ask)
+        time.sleep(0.3)
+        r.wire.close()
+        until(lambda: not any(s.fp for s in b._sessions if s.wire and s.name == "Raw"), 1.5, "koniec po odchode klienta")
+        with Raw(b, a) as r:
+            r.wire.send(ask)
+            time.sleep(0.3)
+            r.wire.send({"op": "list", "path": ""})             # ďalšia požiadavka hľadanie nezruší a nestratí sa
+            time.sleep(0.4)
+            self.b.shares[0].enabled = False
+            b.set_shares(self.b.shares)
+            began = time.monotonic()
+            self.assertEqual(r.wire.read(), {"err": "notfound"})
+            self.assertLess(time.monotonic() - began, 1)
+            self.assertEqual(len(r.wire.read()["items"]), 2)
+            self.b.shares[0].enabled = True
+            b.set_shares(self.b.shares)
+            r.wire.send(ask)
+            time.sleep(0.3)
+            b.unpair(a.fp)
+            with self.assertRaises(Closed):
+                r.wire.read(1)
+
+    def test_find_everywhere(self):
+        for name in MODES:
+            write(self.b.disk[name] / "Šaty" / "a.txt")
+        junction(self.b.disk["Všetko"] / "saty von", self.tmp / "out")
+        write(self.b.disk["Všetko"] / ".wfs-0123456789abcdef.part")
+        self.b.shares.append(SimpleNamespace(path=str(self.b.dir), name="Všade", mode="read", enabled=True))
+        self.b.node.set_shares(self.b.shares)
+        a = self.a.node
+        got = a.find(self.peer, "", "SATY")
+        self.assertEqual({i["name"] for i in got["items"]}, {f"{n}/Šaty" for n in MODES} | {f"Všade/{m}/Šaty" for m in MODES.values()})
+        for secret in ("identity", "paired", "wfs-", "home"):    # domov appky ani rozpracované súbory
+            self.assertEqual(a.find(self.peer, "", secret), {"items": [], "cut": False})
+        self.assertEqual(a.find(self.peer, "Čítanie/Šaty/a.txt", "A.T")["items"][0]["name"], "a.txt")
+        self.code("badpath", a.find, self.peer, "Čítanie/..", "a")
+
+    def test_unpair_closes_side_connections(self):
+        a = self.a.node
+        a.list(self.peer, "")
+        a.find(self.peer, "", "a")
+        self.code("notfound", a.thumb, self.peer, "Čítanie/nie.jpg")
+        self.assertEqual(len([k for k in a._controls if k.startswith(self.peer)]), 3)
+        a.unpair(self.peer)
+        self.assertFalse(a._controls)
+        self.code("unpaired", a.find, self.peer, "", "a")
+
+
+for _name in dir(Files):
+    if _name.startswith("test_"):
+        setattr(Extra, _name, None)
+
+
+class Qr(Base):
+    TIMES = {"PAIR_PAUSE": 0.4, "PAIR_BLOCK": 0.8}
+
+    def refused(self, code, text, home, **kw):
+        with self.assertRaises(rp.PeerError) as c:
+            rp.pair_qr(text, home, **kw)
+        self.assertEqual(c.exception.code, code)
+
+    def test_qr(self):
+        b, phone = self.b.node, rp.Home(self.tmp / "telefon")
+        qr = b.qr_start()
+        self.assertEqual((qr["left"], rp.parse_qr(qr["text"], NET)[:3]), (120, ("127.0.0.1", b.port, b.fp)))
+        with self.assertRaises(ValueError):
+            rp.parse_qr(qr["text"], ipaddress.ip_network("192.168.0.0/24"))
+        self.assertEqual(rp.pair_qr(qr["text"], phone, name="Telefón", kind="android"), b.fp)
+        self.assertEqual([(d["fp"], d["name"]) for d in self.b.kinds("paired")], [(phone.fp, "Telefón")])
+        self.assertEqual((b.paired()[0]["kind"], b.paired()[0]["can"], b.pairing()), ("android", list(fast.CAN), None))
+        self.assertFalse(self.b.kinds("pair_request"))
+        with rp.Client("127.0.0.1", b.port, phone, b.fp) as c:
+            self.assertEqual(len(c.list("")), 3)
+        self.refused("rejected", qr["text"], rp.Home(self.tmp / "druhy"))
+        self.pair()                                     # číslice fungujú ďalej
+        b.qr_start()
+        b.stop()
+        self.assertIsNone(b._qr)
+        self.code("offline", b.qr_start)
+
+    def test_wrong_and_expired(self):
+        b, h = self.b.node, rp.Home(self.tmp / "h")
+        text = b.qr_start()["text"]
+        self.refused("rejected", text, h, proof="0" * 64)
+        self.refused("busy", text, h)
+        time.sleep(0.5)
+        self.refused("busy", text, h)                   # iné adresy už môžu, táto ešte čaká
+        self.refused("rejected", text, h, source="127.0.0.9")
+        time.sleep(0.5)
+        b.QR_TIME = 0.3
+        text = b.qr_start()["text"]
+        time.sleep(0.4)
+        self.refused("rejected", text, h)
+        b.QR_TIME = 120.0
+        self.assertEqual(rp.pair_qr(b.qr_start()["text"], h), b.fp)        # starý kód nie je zlý pokus, pauza neplatí
+
+    def test_during_digits(self):
+        """Kým sa porovnávajú číslice, QR počká a kód sa neminie."""
+        a, b, h = self.a.node, self.b.node, rp.Home(self.tmp / "h")
+        text = b.qr_start()["text"]
+        a.pair("127.0.0.1", b.port)
+        self.codes()
+        self.refused("busy", text, h)
+        a.answer(True)
+        b.answer(True)
+        until(lambda: a.paired() and b.paired() and not b.pairing())
+        time.sleep(0.5)
+        self.assertEqual(rp.pair_qr(text, h), b.fp)
+
+
 class Mdns(unittest.TestCase):
     """Skutočné rozhranie, vymyslené meno, vlastný typ služby. Iné zariadenia test neoslovuje."""
     TYPE = "_wfstest._tcp"
@@ -1023,5 +1338,5 @@ if __name__ == "__main__":
     elif sys.argv[1:2] == ["--speed"]:
         unittest.main(argv=[sys.argv[0], "Speed"])
     else:
-        names = sys.argv[1:] or ["Vectors", "Pair", "Three", "Trust", "Files", "Look"]
+        names = sys.argv[1:] or ["Vectors", "Pair", "Three", "Trust", "Files", "Look", "Extra", "Qr"]
         unittest.main(argv=[sys.argv[0], *names], verbosity=1)

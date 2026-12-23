@@ -14,6 +14,8 @@ import java.security.cert.X509Certificate
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** Kľúč a certifikát zariadenia. Na telefóne kľúč neopustí AndroidKeyStore. */
 class Identity(val key: PrivateKey, val cert: X509Certificate) {
@@ -43,6 +45,13 @@ object Crypto {
     fun code(fpA: ByteArray, fpB: ByteArray, na: ByteArray, nb: ByteArray): String {
         val h = sha256("wfs-code".toByteArray(), fpA, fpB, na, nb)
         return BigInteger(1, h.copyOf(8)).mod(BigInteger.valueOf(1_000_000)).toString().padStart(6, '0')
+    }
+
+    /** Dôkaz, že klient videl QR kód (časť 11). */
+    fun proof(secret: ByteArray, fpA: ByteArray, fpB: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run {
+        init(SecretKeySpec(secret, "HmacSHA256"))
+        update("wfs-qr".toByteArray()); update(fpA); update(fpB)
+        doFinal()
     }
 
     fun partName(peerFp: String, target: String, size: Long, mtime: Long): String =
