@@ -251,7 +251,8 @@ class SendTo(Case):
         link = folder / "Patrik's WiFi Share.lnk"
         core.set_send_to(True, folder)
         target, args = self.read(link)
-        self.assertEqual(Path(target).name.lower(), "pythonw.exe")
+        own = Path(sys.executable)              # pythonw.exe v niektorých inštaláciách nie je
+        self.assertEqual(Path(target).name.lower(), "pythonw.exe" if own.with_name("pythonw.exe").exists() else own.name.lower())
         self.assertEqual(args, f'"{SRC / "app.py"}" --send')
         exe = shutil.copy(sys.executable, TMP / "Patriks WiFi Share.exe")
         with mock.patch.object(core, "PACKAGED", True), mock.patch.object(sys, "executable", str(exe)):
