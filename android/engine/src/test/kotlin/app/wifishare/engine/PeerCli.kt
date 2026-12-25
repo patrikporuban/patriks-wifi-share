@@ -33,6 +33,7 @@ class FolderStore(private val home: File) : Store {
  * Skúšobný protivník na PC. Párovanie potvrdzuje sám, preto patrí len do testov.
  * serve <home> <ip> <port> <sekundy> <režim=priečinok…> | pair <home> <ip> <port> | list <home> <path>
  * note <home> <text> | thumb <home> <path> <súbor> [max] | find <home> <path> <text> | qr <home> <text kódu> [vlastná ip]
+ * backup <home> <zdieľanie> <telefón> <mesiac> <súbor…>
  * rpc <home> <meno> | get <home> <dest> <path…> | put <home> <dir> <file…>
  */
 fun main(a: Array<String>) {
@@ -72,6 +73,16 @@ fun main(a: Array<String>) {
         "note" -> node.note(node.paired()[0].fp, a[2])
         "thumb" -> File(a[3]).writeBytes(node.thumb(node.paired()[0].fp, a[2], a.getOrElse(4) { "256" }.toInt()))
         "find" -> node.find(node.paired()[0].fp, a[2], a[3]).let { r -> r.items.forEach { println("${it.name}\t${it.dir}\t${it.size}\t${it.mtime}\t${it.mode}") }; println("cut ${r.cut}") }
+        "backup" -> {
+            val items = a.drop(5).map { File(it) }.map { f -> BackupItem(0, f.name, f.length(), f.lastModified() / 1000, listOf(a[4])) { FileFs(f.parentFile).open(listOf(f.name)) } }
+            try {
+                node.backup(node.paired()[0].fp, a[2], a[3]).use { it.send(items, object : Backup.Watch {
+                    override fun saved(i: BackupItem, sent: Boolean) = println("${if (sent) "sent" else "there"} ${i.name}")
+                    override fun failed(i: BackupItem, code: String) = println("failed ${i.name} $code")
+                }) }
+                println("ok")
+            } catch (e: FastError) { println("error ${e.code}") }
+        }
         else -> {
             val fp = node.paired()[0].fp
             val t0 = System.nanoTime()

@@ -2181,6 +2181,8 @@ class FastNode:
 
     def _open(self, fp: str, timeout: float = 9.0) -> Wire:
         """Overené spojenie s prepojeným zariadením."""
+        if not self.running:                # vypnuté zdieľanie alebo nepovolená sieť platí aj smerom von
+            raise FastError("offline")
         end, epoch = time.monotonic() + timeout, self._epoch
         with self._lock:
             if fp not in self._paired:

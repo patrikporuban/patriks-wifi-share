@@ -51,7 +51,7 @@ fun Head(title: String, back: () -> Unit) = Row(Modifier.fillMaxWidth().padding(
 }
 
 @Composable
-private fun Title(text: String) = T(text, Modifier.padding(top = 26.dp, bottom = 6.dp).semantics { heading() }, size = 17, bold = true)
+fun Title(text: String) = T(text, Modifier.padding(top = 26.dp, bottom = 6.dp).semantics { heading() }, size = 17, bold = true)
 
 /* ---------- súbory na druhom zariadení ---------- */
 
@@ -86,7 +86,7 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
     LaunchedEffect(path, turn) {
         items = null; error = null; chosen = emptySet()
         try {
-            val got = withContext(Dispatchers.IO) { Core.node.list(fp, path) }
+            val got = withContext(Dispatchers.IO) { Core.node.list(fp, path).filterNot { it.name.equals(".wfs-sync", true) } }        // staršie verzie zo synchronizácie počítačov
             can = Core.node.can(fp)
             if (path.isEmpty()) modes = got.mapNotNull { i -> i.mode?.let { i.name to it } }.toMap()
             items = got.filter { pick == null || it.dir }.sortedWith(order())
@@ -97,7 +97,7 @@ fun BrowsePanel(ui: Ui, fp: String, pick: ((String) -> Unit)?, asks: Asks, close
         if (h.got != null) return@LaunchedEffect
         try {
             val f = withContext(Dispatchers.IO) { Core.node.find(fp, h.base, h.text) }
-            hunt = Hunt(h.base, h.text, f.items.distinctBy { it.name }.sortedWith(order()), f.cut)
+            hunt = Hunt(h.base, h.text, f.items.filterNot { i -> i.name.split('/').any { it.equals(".wfs-sync", true) } }.distinctBy { it.name }.sortedWith(order()), f.cut)
         } catch (e: FastError) {
             if (e.code == "cancelled") return@LaunchedEffect          // nahradilo ho novšie hľadanie
             showing = false; hunt = null
@@ -372,17 +372,27 @@ private fun where(tree: String?): String {
 /* ---------- nastavenia ---------- */
 
 @Composable
-fun SettingsPanel(ui: Ui, asks: Asks, close: () -> Unit, say: (String) -> Unit) {
+fun SettingsPanel(ui: Ui, asks: Asks, withLan: (() -> Unit) -> Unit, close: () -> Unit, say: (String) -> Unit) {
     val t = th
+    val scroll = rememberScrollState()
+    var backup by remember { mutableStateOf(false) }
+    if (backup) {
+        BackHandler { backup = false }
+        BackupPanel(ui, asks, { backup = false }, say)
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Head("Nastavenia", close)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             T("Názov telefónu", Modifier.padding(bottom = 6.dp), size = 14, color = t.soft)
             Field(ui.name, "Názov telefónu", max = 40) { if (it.isNotBlank()) Core.setName(it) }
             T("Takto ťa vidia ostatné zariadenia" + (ui.address?.let { ". Adresa je $it" } ?: ""), Modifier.padding(top = 6.dp, bottom = 8.dp), size = 14, color = t.soft)
             Switch("3D pohľad", "Ťahaním ho otočíš, dvoma prstami priblížiš, dvojitým ťuknutím vrátiš späť", ui.view3d) { Core.setView3d(it) }
             Switch("Zvuky", "Spojenie, nové zariadenie, hotový prenos", ui.look.sounds) { on -> Core.changeLook { it.copy(sounds = on) } }
             Switch("Rovnaký vzhľad na prepojených zariadeniach", "Farby, pozadie a zvuky zmeníš na jednom, prevezmú ich všetky", ui.shareLook) { Core.setShareLook(it) }
+
+            Title("Fotky")
+            BackupSection(ui.backup, asks) { withLan { backup = true } }
 
             Title("Farby")
             THEMES.entries.chunked(3).forEach { row ->

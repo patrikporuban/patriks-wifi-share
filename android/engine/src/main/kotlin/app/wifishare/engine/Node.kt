@@ -50,6 +50,9 @@ class Node(
     private val transfers = ArrayList<Transfer>()
     private var counter = 0
 
+    /** Rozbehnuté zálohy; so zrušením prepojenia alebo siete končia aj ich spojenia. */
+    internal val backups: MutableSet<Backup> = ConcurrentHashMap.newKeySet()
+
     val port: Int? get() = server?.port
 
     internal fun run(f: () -> Unit) { pool.execute(f) }
@@ -124,6 +127,7 @@ class Node(
         abilitiesOf.remove(fp)
         server?.drop(fp)
         client.drop(fp)
+        backups.forEach { if (it.fp == fp) it.stop() }
         synchronized(transfers) { transfers.filter { it.fp == fp } }.forEach { it.cancel() }
         emit(Event.Unpaired(p.name))
     }
@@ -210,6 +214,9 @@ class Node(
         begin { Download(this, it, fp, paths, dest, dir) }
     fun upload(fp: String, dir: String, sources: () -> List<Source>): String = begin { Upload(this, it, fp, dir, sources) }
 
+    /** Záloha do [share]/[phone]. Beží na vlákne volajúceho a medzi prenosmi ju nevidno. */
+    fun backup(fp: String, share: String, phone: String): Backup = Backup(this, fp, share, phone).also { backups.add(it) }
+
     private fun begin(make: (String) -> Transfer): String {
         val t = synchronized(transfers) { make("t${++counter}").also { transfers.add(it) } }
         t.start()
@@ -223,7 +230,7 @@ class Node(
     fun clear(id: String) { synchronized(transfers) { transfers.removeAll { it.id == id && it.view().state != TState.RUNNING } } }
 
     /** Sieť zmizla: odchádzajúce spojenia končia, prenosy ostanú na pokračovanie. */
-    fun offline() { client.dropAll() }
+    fun offline() { client.dropAll(); backups.forEach { it.drop() } }
 
-    fun close() { stop(); client.dropAll(); transfers().forEach { cancel(it.id) }; dog.stop(); pool.shutdownNow() }
+    fun close() { stop(); client.dropAll(); backups.forEach { it.stop() }; transfers().forEach { cancel(it.id) }; dog.stop(); pool.shutdownNow() }
 }

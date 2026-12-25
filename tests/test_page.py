@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+os.environ["WIFISHARE_PIPE"] = f"wfs-test-{os.getpid()}"
 os.environ["WIFISHARE_HOME"] = str(Path(tempfile.mkdtemp(prefix="wfs-page-", dir=os.environ.get("WFS_TEST_DIR"))) / "home")
 UI = Path(__file__).resolve().parents[1] / "wifishare"
 sys.path.insert(0, str(UI))
@@ -38,7 +39,7 @@ class Node:
 
     def paired(self):
         can = {"one": ["note", "thumb", "find", "qr"], "two": [], "none": [], "off": []}
-        return [{"fp": k, "name": n, "kind": "android", "online": k != "off", "can": can[k]} for k, n in (("one", "Jeden"), ("two", "Dva"), ("none", "Ziadny"), ("off", "Vypnuty"))]
+        return [{"fp": k, "name": n, "kind": "windows" if k == "two" else "android", "online": k != "off", "can": can[k]} for k, n in (("one", "Jeden"), ("two", "Dva"), ("none", "Ziadny"), ("off", "Vypnuty"))]
 
     def nearby(self): return []
     def clients(self): return []
@@ -49,6 +50,8 @@ class Node:
     def list(self, fp, path):
         if not path:
             return [{"name": n, "dir": True, "mode": m} for n, m in self.roots[fp]]
+        if path == "Hudba":
+            return [{"name": "<img src=x onerror=window.PWN=2>", "dir": True}, {"name": "Rock", "dir": True}, {"name": ".wfs-sync", "dir": True}, {"name": "a.mp3", "size": 1}]
         if path == "Foto":
             return [{"name": f"IMG_{i:03}.jpg", "size": 1000 + i, "mtime": 1} for i in range(200)]
         return [{"name": "Zmluva.pdf", "size": 5}, {"name": "Sub", "dir": True}]
@@ -77,6 +80,116 @@ class Node:
     def download(self, fp, paths, dest): self.log.append(("download", fp, paths)); return "t2"
     def qr_start(self): self.log.append(("qr_start",)); return {"text": "wfs:1:192.168.0.12:2122:" + "a" * 64 + ":" + "b" * 32, "left": 120}
     def qr_stop(self): self.log.append(("qr_stop",))
+
+
+class Sync:
+    """Náhrada za jadro synchronizácie: páry sa menia len ručne z testu."""
+
+    def __init__(self): self.pairs, self.log = [], []
+    def list(self): return [dict(p) for p in self.pairs]
+    def stop(self): pass
+
+    def add(self, fp, remote, local):
+        self.log.append(("add", fp, remote, local))
+        self.pairs.append({"id": f"0000000{len(self.pairs)}", "fp": fp, "name": "Dva", "remote": remote, "local": local, "state": "running", "code": "", "last": 0, "counts": {}, "recent": {}, "done": 3, "total": 10,
+                           "plan": None, "conflicts": [], "problems": [], "versions_local": local + "\\nie je"})
+        return self.pairs[-1]["id"]
+
+    def confirm(self, id, token):
+        self.log.append(("confirm", id, token))
+        p = next(p for p in self.pairs if p["id"] == id)
+        if not p["plan"] or p["plan"]["token"] != token:
+            return False
+        p.update(plan=None, state="running")
+        return True
+
+    def pause(self, id, on): self.log.append(("pause", id, on)); next(p for p in self.pairs if p["id"] == id)["state"] = "paused" if on else "idle"
+    def sync_now(self, id): self.log.append(("now", id))
+    def remove(self, id): self.log.append(("remove", id)); self.pairs = [p for p in self.pairs if p["id"] != id]
+
+
+def syncs(w, js, until):
+    """Synchronizácia: vytvorenie, potvrdenie plánu, zoznam a zrušenie."""
+    engine = CTL.sync = Sync()
+    # Čaká aj ochranu pred klikom, ktorý patril niečomu pod dialógom.
+    click = lambda css: (time.sleep(.45), js(f"(() => {{ const b = document.querySelector({json.dumps(css)}); b?.click(); return !!b; }})()"))[1]
+    title = lambda text: until(f"document.getElementById('sync').open && document.getElementById('syncTitle')?.textContent === {json.dumps(text)}", 6)
+    text = lambda: js("document.getElementById('sync').textContent")
+    until("(state.sync || []).length === 0 && state.can_sync", 5)
+    js("panel(null); document.getElementById('syncBtn').click()")
+    check("sync: panel z hlavneho okna", until("document.getElementById('panel-sync').classList.contains('show') && !!document.querySelector('[data-syncnew]')", 5))
+    click("[data-syncnew]")
+    check("sync: na vyber su len pocitace s Windows", title("S ktorým počítačom?") and js("[...document.querySelectorAll('[data-qdev]')].map((e) => e.dataset.qdev).join()") == "two")
+    click("[data-qdev]")
+    check("sync: len priecinky, ktore sa daju menit", until("document.querySelectorAll('[data-qfolder]').length === 1", 5) and js("document.querySelector('[data-qfolder]').textContent") == "Hudba" and not js("document.querySelector('[data-quse]')"), text())
+    click("[data-qfolder]")
+    check("sync: podpriecinky bez .wfs-sync a cudzi nazov ostal textom", until("document.querySelectorAll('[data-qfolder]').length === 2", 5) and ".wfs-sync" not in text() and not js("window.PWN || document.querySelector('[onerror]')"), text())
+    click("[data-quse]")
+    check("sync: zhrnutie", until("!!document.querySelector('[data-qgo]')", 5) and all(x in text() for x in ("nič sa nezmaže", "zmazanie prenesie", "30 dní, najviac 5 GB", ".wfs-sync", "len na jednom")), text())
+    click("[data-qgo]")
+    check("sync: bez miestneho priecinka sa nezacne", not engine.log)
+    dialogs, real = [], API._pick
+    API._pick = lambda kind, **k: (dialogs.append(kind), [str(DATA / "Zložka")])[1]
+    click("[data-qlocal]")
+    check("sync: miestny priecinok z okna Windows", until("document.querySelector('[data-qgo]').getAttribute('aria-disabled') === 'false'", 5) and len(dialogs) == 1 and str(DATA / "Zložka") in text())
+    API._pick = real
+    click("[data-qgo]")
+    check("sync: vytvorene", until("!document.getElementById('sync').open && state.sync.length === 1", 5) and engine.log == [("add", "two", "Hudba", str(DATA / "Zložka"))], engine.log)
+    check("sync: priebeh je vidno", until("document.getElementById('syncSay').textContent === 'Synchronizujem 4 z 10'", 5), js("document.getElementById('syncSay').textContent"))
+
+    p = engine.pairs[0]
+    evil = "<img src=x onerror=window.PWN=3>.txt"
+    plan = lambda token, n: {"token": token * 16, "why": ["many", "empty_local"], "files": 40, "delete_local": 0, "delete_remote": n, "replace_local": 0, "replace_remote": 1, "copy_local": 0, "copy_remote": 0, "conflicts": 0, "sample": [["remote", "delete", evil]] * 3}
+    p.update(state="waiting", plan=plan("a", 30))
+    check("sync: cakanie je vidno v hlavnom okne", until("document.getElementById('syncSay').textContent === 'Synchronizácia čaká na teba' && document.getElementById('syncBtn').classList.contains('ask')", 5))
+    js("panel(null); onSyncBalloon(); 1")
+    check("sync: klik na upozornenie ukaze plan", title("Potvrdiť zmeny?") and "Naraz sa má zmazať" in text() and "je prázdny" in text() and "a ďalšie: 28" in text(), text())
+    check("sync: ziadne tlacidlo nie je predvolene", js("document.activeElement.id") == "sync")
+    check("sync: cudzie nazvy v plane ostali textom", evil in text() and not js("window.PWN || document.querySelector('[onerror]')"))
+    js("document.querySelector('[data-planyes]').focus(); 1")
+    p["plan"] = plan("b", 31)
+    check("sync: zmeneny plan sa ukaze a tlacidlo strati vyber", until("syncDlg?.plan?.token[0] === 'b' && document.getElementById('sync').textContent.includes('Toto je nový zoznam')", 6) and js("document.activeElement.id") == "sync")
+    js("document.querySelector('[data-planyes]').click()")
+    time.sleep(.2)
+    check("sync: klik hned po zmene planu sa neberie", len(engine.log) == 1, engine.log)
+    js("busy = true; 1")          # okno ešte nevie, že plán je už iný
+    p["plan"] = plan("c", 32)
+    click("[data-planyes]")
+    check("sync: potvrdi sa len to, co bolo na obrazovke", engine.log[-1] == ("confirm", "00000000", "b" * 16) and p["plan"], engine.log[-1])
+    js("busy = false; 1")
+    check("sync: po odmietnuti ukaze novy plan", until("syncDlg?.plan?.token[0] === 'c'", 6))
+    click("[data-planyes]")
+    check("sync: potvrdene", until("!document.getElementById('sync').open", 5) and engine.log[-1] == ("confirm", "00000000", "c" * 16) and p["state"] == "running", engine.log[-1])
+
+    p.update(state="idle", last=int(time.time()), counts={"files": 5, "problems": 1}, problems=[[evil, "busy"]], conflicts=[{"path": "a", "copy": evil, "device": "x", "at": int(time.time())}])
+    until("state.sync[0].problems === 1", 5)
+    click('[data-syncmore="problems"]')
+    check("sync: vynechane subory s dovodom", until("document.querySelector('.odd li')?.textContent.includes('Má ho otvorený iný program')", 5))
+    click('[data-syncmore="conflicts"]')
+    check("sync: subory v dvoch verziach", until("document.querySelectorAll('.odd li').length === 1 && document.querySelector('.odd li').textContent.includes('dnes o')", 5) and not js("window.PWN || document.querySelector('[onerror]')"))
+    click('[data-syncact="versions"]')
+    check("sync: starsie verzie este nie su", until("TOASTS.at(-1) === 'Zatiaľ tu žiadne staršie verzie nie sú'", 5), js("TOASTS.at(-1)"))
+    click('[data-syncact="pause"]')
+    check("sync: pozastavene", until("!!document.querySelector('[data-syncact=\"resume\"]')", 5) and engine.log[-1] == ("pause", "00000000", True))
+    got = js("""(() => { const s = { fast: { running: true }, status: 'on' }, off = { fast: { running: false }, status: 'off' }, p = { name: 'X', last: 1, done: 0, total: 0, problems: 0 };
+      const all = ['idle', 'running', 'waiting', 'paused', 'offline'].map((state) => syncText({ ...p, state, code: '' }, s)[0]); for (const code of Object.keys(SYNC_WHY)) all.push(syncText({ ...p, state: 'error', code }, s)[0]);
+      return { all, other: syncText({ ...p, state: 'error', code: 'constructor' }, s)[0], off: syncText({ ...p, state: 'idle', code: '' }, off)[0], day: [when(new Date(2026, 11, 23, 8, 5) / 1000, new Date(2026, 11, 23, 9)), when(new Date(2026, 11, 22, 23, 59) / 1000, new Date(2026, 11, 23, 0, 1)), when(new Date(2025, 0, 2, 7, 30) / 1000, new Date(2026, 11, 23))] }; })()""")
+    check("sync: kazdy stav a kod ma vlastne slova", len(set(got["all"])) == len(got["all"]) and all(got["all"]) and "o chvíľu" in got["other"] and "vypnuté" in got["off"], got["all"])
+    check("sync: miestny cas", got["day"] == ["dnes o 8:05", "včera o 23:59", "2. 1. 2025 o 7:30"], got["day"])
+
+    js("panel(null); openPeer('two'); 1")
+    until("!!document.querySelector('[data-leave]')", 5)
+    click("[data-leave]")
+    check("sync: zrusenie prepojenia ju spomenie", until("document.getElementById('devLeave').textContent.includes('Zastaví sa aj synchronizácia: Zložka')", 5), js("document.getElementById('devLeave').textContent"))
+    click("[data-stay]")
+    click("[data-devsync]")
+    check("sync: panel zo zariadenia", until("document.getElementById('panel-sync').classList.contains('show') && !peer", 5))
+    click('[data-syncact="leave"]')
+    check("sync: otazka pred zrusenim", js("document.querySelector('.rmtext').textContent.includes('ostanú na oboch počítačoch') && document.activeElement.dataset.syncact") == "stay" and engine.log[-1][0] != "remove")
+    click('[data-syncact="remove"]')
+    check("sync: zrusene", until("state.sync.length === 0", 5) and engine.log[-1] == ("remove", "00000000"), engine.log[-1])
+    js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1")
+    check("sync: Escape zavrie panel", until("!document.querySelector('.panel.show')", 5))
 
 
 class Api(app.Api):
@@ -312,7 +425,7 @@ def run(w):
                 const t0 = performance.now(); Space.advance(2); const ms = (performance.now() - t0) / 120;
                 s.enabled = false; s.status = 'off'; s.nearby = []; render(s); Space.advance(3); const off = Space.stats();
                 const gl = document.getElementById('gl').getContext('webgl2'); return { on, off, tags, top, ms, error: gl.getError() }; })()""".replace("CALM", str(calm).lower()))
-              check(f"{mode}: kable zapojene", r["on"]["gate"] == 1 and r["on"]["links"] == 5 and r["on"]["nodes"] == 8, r["on"])
+              check(f"{mode}: kable zapojene", r["on"]["gate"] == 1 and r["on"]["links"] == 6 and r["on"]["nodes"] == 8, r["on"])
               check(f"{mode}: menovky", {"Prenos hier", "Galaxy S25", "Tablet v obývačke"} <= set(r["tags"]), r["tags"])
               check(f"{mode}: konektor sa da stlacit", r["top"] == "gate", r["top"])
               check(f"{mode}: po vypnuti rozpojene", r["off"]["gate"] == 0 and r["off"]["links"] == 0, r["off"])
@@ -322,12 +435,13 @@ def run(w):
         js("document.getElementById('views').children[0].click()")
         check("2D: spat", until("!Space.on && !document.getElementById('stage').classList.contains('d3')", 8))
         news(w, js, until)
+        syncs(w, js, until)
     except Exception as e:  # noqa: BLE001
         check("beh", False, repr(e))
     w.destroy()
 
 
-threading.Timer(170, lambda: (print("ZLE  neskoncilo vcas", flush=True), os._exit(2))).start()
+threading.Timer(240, lambda: (print("ZLE  neskoncilo vcas", flush=True), os._exit(2))).start()
 API = Api()
 window = webview.create_window("wfs-test", url=str(UI / "ui" / "index.html"), js_api=API, hidden=True)
 API._window = window

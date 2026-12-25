@@ -54,6 +54,7 @@ data class Ui(
     val byCode: Boolean = false,
     /** Upozorňovanie na novú verziu a jej číslo, ak vyšla. */
     val news: Boolean = true, val newer: String? = null,
+    val backup: BackupView = BackupView(),
 )
 
 /** Stav appky. Všetko mení jedno vlákno [work], obrazovka číta hotovú snímku [ui]. */
@@ -85,6 +86,8 @@ object Core {
     private lateinit var discovery: Discovery
 
     private var visible = false
+    /** Záloha hľadá počítač, ktorý zmenil adresu. */
+    private var seeking = false
     private var armed = false
     @Volatile private var wifis: List<Wifi> = emptyList()
     /** Sieť potvrdená používateľom. Platí len dovtedy, kým sa telefón neodpojí. */
@@ -125,10 +128,16 @@ object Core {
             node.shareLook = saved.bool("shareLook") != false
             installed = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: PackageManager.NameNotFoundException) { null }
             discovery = Discovery(ctx, work) { node.nearby = it; refresh() }
-            watch = WifiWatch(ctx) { list -> work.execute { wifis = list; apply() } }
+            watch = WifiWatch(ctx) { list -> work.execute {
+                val other = list.any { n -> wifis.none { it.network == n.network } }
+                wifis = list
+                apply()
+                if (other) Backups.arrived()
+            } }
             status = Status.OFF
             watch.start(byName && canName())
             save()
+            Backups.ready()
             refresh()
         }
         work.scheduleWithFixedDelay({ try { tick() } catch (_: RuntimeException) {} }, 1000, 500, TimeUnit.MILLISECONDS)
@@ -176,6 +185,7 @@ object Core {
         news = o.bool("news") != false
         newsAt = o.long("newsAt") ?: 0
         newest = o.text("newest")
+        Backups.load(app, o.child("backup"))
         paired = o.objects("paired")?.mapNotNull { p ->
             Paired(p.text("fp") ?: return@mapNotNull null, p.text("cert") ?: "", p.text("name") ?: "", p.text("kind") ?: "", p.long("paired_at") ?: 0, p.text("addr"), p.long("port")?.toInt() ?: 0)
         } ?: emptyList()
@@ -187,7 +197,7 @@ object Core {
         val out = f.startWrite()
         try {
             out.write(Json.bytes(mapOf(
-                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "news" to news, "newsAt" to newsAt, "newest" to newest, "networks" to networks.toMap(),
+                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "news" to news, "newsAt" to newsAt, "newest" to newest, "backup" to Backups.set.json(), "networks" to networks.toMap(),
                 "folders" to folders.map { mapOf("id" to it.id, "name" to it.name, "mode" to it.mode.id, "on" to it.on, "tree" to it.tree) },
                 "paired" to paired.map { mapOf("fp" to it.fp, "cert" to it.cert, "name" to it.name, "kind" to it.kind, "paired_at" to it.pairedAt, "addr" to it.addr, "port" to it.port) },
             )))
@@ -257,9 +267,19 @@ object Core {
     fun setFind(on: Boolean) = run { find = on; save(); announce(); browse(); refresh() }
 
     private fun browse() {
-        val net = (serving ?: wifis.firstOrNull())?.takeIf { find && visible && canLan() }
+        val net = (serving ?: wifis.firstOrNull())?.takeIf { find && (visible || seeking) && canLan() }
         if (net != null) discovery.browse(net) else discovery.quiet()
     }
+
+    /* ---------- pre zálohu fotiek ---------- */
+
+    internal val onScreen get() = visible
+    internal val hasWifi get() = wifis.isNotEmpty()
+    internal fun store() { save(); refresh() }
+    internal fun tell(kind: String, text: String) = note(kind, text)
+    internal fun post(f: () -> Unit) = run { f(); refresh() }
+    /** Krátke hľadanie na pozadí, telefón sa ním neohlasuje. False = hľadanie je vypnuté v nastaveniach. */
+    internal fun seek(on: Boolean): Boolean { if (on && !find) return false; run { if (seeking != on) { seeking = on; browse() } }; return true }
 
     /** Volá sa z viditeľnej obrazovky, preto smie spustiť službu v popredí. */
     fun setArmed(on: Boolean) = run {
@@ -290,7 +310,7 @@ object Core {
         watch.start(on && canName())
     }
 
-    fun setVisible(v: Boolean) = run { visible = v; if (v) ShareService.cancelNote(app); if (status != Status.STARTING) apply() }
+    fun setVisible(v: Boolean) = run { visible = v; if (v) ShareService.cancelNote(app); if (status != Status.STARTING) apply(); if (v) Backups.visible() }
 
     /* ---------- priečinky a vzhľad ---------- */
 
@@ -431,7 +451,7 @@ object Core {
                 note("login", "Text od: ${e.name}")
                 if (!visible) ShareService.tellNote(app, e.name)
             }
-            is Event.Unpaired -> note("login", "Zrušené prepojenie: ${e.name}")
+            is Event.Unpaired -> { note("login", "Zrušené prepojenie: ${e.name}"); Backups.unpaired() }
             is Event.Activity -> when (e.kind) {
                 "login" -> { sound("join"); note("login", "${e.who} sa pripája") }
                 else -> note(e.kind, (if (e.kind == "up") "Od ${e.who}: " else "Pre ${e.who}: ") + e.file?.substringAfterLast('/'))
@@ -512,7 +532,7 @@ object Core {
         val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, "Ťuknutím prepojíš", null, false, false, null, it.addr, it.port) }
         ui = Ui(status, armed, net != null, net?.name, serving?.let { it.ip.hostAddress + (node.port?.takeIf { p -> p != 2122 }?.let { p -> ":$p" } ?: "") }, folders.toList(),
             mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap(), view3d,
-            byCode, news, if (news) newer(newest, installed) else null)
+            byCode, news, if (news) newer(newest, installed) else null, Backups.view())
         ShareService.update(app, ui)
     }
 }

@@ -338,18 +338,11 @@ class Upload(node: Node, id: String, fp: String, private val dir: String, privat
 
     override fun batch(c: Conn, jobs: List<Job>, done: (Job) -> Unit) {
         val r = node.client.ask(c, mapOf("op" to "put", "dir" to dir, "files" to jobs.map { mapOf("p" to it.path, "size" to it.size, "mtime" to it.mtime) }))
-        fun rows(k: String) = r[k] as? List<*> ?: throw ProtocolError(k)
-        fun job(x: Any?) = (x as? Long)?.takeIf { it in jobs.indices }?.let { jobs[it.toInt()] } ?: throw ProtocolError("index")
-        fun pairs(k: String) = rows(k).map { x -> (x as? List<*>)?.let { job(it.getOrNull(0)) to it.getOrNull(1) } ?: throw ProtocolError(k) }
-        val skips = rows("skip").map(::job)
-        val denies = pairs("deny")
-        val need = pairs("need").map { (j, o) -> j to ((o as? Long)?.takeIf { it in 0..j.size } ?: throw ProtocolError("offset")) }
-        val all = skips + denies.map { it.first } + need.map { it.first }
-        if (all.size != jobs.size || all.toSet().size != jobs.size) throw ProtocolError("plan")      // každý súbor práve raz
-        skips.forEach { skip(it); done(it) }
-        denies.forEach { (j, code) -> failed(j, code as? String ?: "io"); done(j) }
-        val sent = ArrayList<Job>()
-        for ((j, offset) in need) {
+        val plan = PutPlan(r, jobs.map { it.size })
+        plan.skip.forEach { skip(jobs[it]); done(jobs[it]) }
+        plan.deny.forEach { (n, code) -> failed(jobs[n], code); done(jobs[n]) }
+        for ((n, offset) in plan.need) {
+            val j = jobs[n]
             val src = try { j.source!!.open() } catch (e: Exception) {
                 failed(j, "notfound"); done(j)
                 throw IOException("source")                         // server čaká presne tento súbor, treba nové spojenie
@@ -357,23 +350,20 @@ class Upload(node: Node, id: String, fp: String, private val dir: String, privat
             src.use {
                 try { if (offset > 0) it.seek(offset) } catch (e: IOException) { failed(j, "io"); done(j); throw e }
                 already(j, offset)
-                c.send("f" to jobs.indexOf(j))
+                c.send("f" to n)
                 var left = j.size - offset
                 while (left > 0) {
-                    val n = c.sendData { b, off, max ->
+                    val k = c.sendData { b, off, max ->
                         try { it.read(b, off, minOf(max.toLong(), left).toInt()) } catch (e: IOException) { -1 }
                     }
-                    if (n <= 0) { failed(j, "changed"); done(j); throw IOException("source shrank") }
-                    left -= n
-                    progress(j, n.toLong())
+                    if (k <= 0) { failed(j, "changed"); done(j); throw IOException("source shrank") }
+                    left -= k
+                    progress(j, k.toLong())
                 }
             }
-            sent.add(j)
         }
-        val end = node.client.check(c.readJson())
-        if (end.bool("done") != true) throw ProtocolError("done")
-        val bad = (end["failed"] as? List<*>).orEmpty().mapNotNull { it as? List<*> }.associate { job(it.getOrNull(0)) to (it.getOrNull(1) as? String ?: "io") }.filterKeys { it in sent }
-        for (j in sent) { val e = bad[j]; if (e != null) failed(j, e) else finished(j); done(j) }
+        val bad = plan.failed(node.client.check(c.readJson()))
+        for ((n, _) in plan.need) { val e = bad[n]; if (e != null) failed(jobs[n], e) else finished(jobs[n]); done(jobs[n]) }
         if ("nospace" in bad.values) fail("nospace")
     }
 }

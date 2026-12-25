@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         }
         val place = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { after(Core.canName()) }
         val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { after(it) }
+        val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Core.act {}; after(true) }
         val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) pickedFiles(it) }
         val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) pickedTree(it) }
         return remember {
@@ -59,10 +60,12 @@ class MainActivity : ComponentActivity() {
                 lan = { f -> after = f; lan.launch(Core.lanPermissions()) },
                 location = { f -> after = f; place.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION)) },
                 camera = { f -> after = f; camera.launch(android.Manifest.permission.CAMERA) },
+                photos = { videos, f -> after = { f() }; photos.launch(Media.permissions(videos)) },
                 files = { f -> pickedFiles = f; try { files.launch(arrayOf("*/*")) } catch (_: RuntimeException) {} },
                 tree = { f -> pickedTree = f; try { tree.launch(null) } catch (_: RuntimeException) {} },
                 settings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
                 canAsk = { Build.VERSION.SDK_INT < 37 || shouldShowRequestPermissionRationale(android.Manifest.permission.ACCESS_LOCAL_NETWORK) },
+                canAskPhotos = { shouldShowRequestPermissionRationale(if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE) },
                 canAskCamera = { shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA) },
             )
         }
@@ -72,5 +75,5 @@ class MainActivity : ComponentActivity() {
 /** Čo prišlo z inej appky. */
 class Incoming(val files: List<Uri>, val text: String?)
 
-class Asks(val lan: ((Boolean) -> Unit) -> Unit, val location: ((Boolean) -> Unit) -> Unit, val camera: ((Boolean) -> Unit) -> Unit, val files: ((List<Uri>) -> Unit) -> Unit,
-           val tree: ((Uri) -> Unit) -> Unit, val settings: () -> Unit, val canAsk: () -> Boolean, val canAskCamera: () -> Boolean)
+class Asks(val lan: ((Boolean) -> Unit) -> Unit, val location: ((Boolean) -> Unit) -> Unit, val camera: ((Boolean) -> Unit) -> Unit, val photos: (Boolean, () -> Unit) -> Unit, val files: ((List<Uri>) -> Unit) -> Unit,
+           val tree: ((Uri) -> Unit) -> Unit, val settings: () -> Unit, val canAsk: () -> Boolean, val canAskPhotos: () -> Boolean, val canAskCamera: () -> Boolean)

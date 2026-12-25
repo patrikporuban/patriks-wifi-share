@@ -121,7 +121,7 @@ fun Screen(ui: Ui, incoming: Incoming?, taken: () -> Unit, asks: Asks) {
                         is Panel.Browse -> BrowsePanel(ui, p.fp, null, asks, ::close, { open(Panel.Transfers) }, ::say)
                         is Panel.Transfers -> TransfersPanel(ui, ::close)
                         is Panel.Folders -> FoldersPanel(ui, p.open, asks, ::close, ::say)
-                        is Panel.Settings -> SettingsPanel(ui, asks, ::close, ::say)
+                        is Panel.Settings -> SettingsPanel(ui, asks, ::withLan, ::close, ::say)
                         is Panel.Send -> SendPanel(ui, p.files, asks, ::close, { open(Panel.Transfers) }, ::say)
                         is Panel.Text -> TextPanel(ui, null, p.text, ::close, ::say)
                         is Panel.Scan -> ScanPanel(asks, ::close) { close(); dialog = Dialog.Address }

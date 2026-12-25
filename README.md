@@ -13,6 +13,9 @@ Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cl
 - **Pretiahni a pošli.** Súbory pustíš na zariadenie v okne alebo ich pošleš z Prieskumníka cez **Poslať do**.
 - **Texty a odkazy** pošleš priamo na druhé zariadenie.
 - **Náhľady fotiek a hľadanie** v priečinkoch druhého zariadenia.
+- **Fotky z telefónu sa zálohujú samy** do počítača, keď si doma na Wi-Fi.
+- **Synchronizácia priečinka** medzi dvoma počítačmi, so staršími verziami zmenených súborov.
+- **Plugin pre Total Commander:** zariadenie otvoríš ako disk.
 - **Viac zariadení naraz**, oboma smermi. Priebeh a rýchlosť vidíš v rohu okna.
 - **Vlastné pravidlá pre každú sieť.** V novej sieti sa appka najprv opýta a dovtedy nič nezdieľa.
 - **Práva pre každý priečinok:** iba čítať, čítať a nahrávať nové, alebo všetko.
@@ -63,6 +66,34 @@ V Prieskumníkovi funguje aj pravé tlačidlo myši, **Poslať do**, **Patrik's 
 Pri prepojenom zariadení klikni na **Poslať text**. Na druhej strane sa ukáže karta, z ktorej sa text dá skopírovať alebo odkaz otvoriť. Nič sa neposiela, nekopíruje ani neotvára samo a prijatý text sa nikam neukladá.
 
 ![Prijatý text s odkazom](docs/img/prijaty-text.png)
+
+### Automatická záloha fotiek z telefónu
+
+1. V počítači pridaj priečinok na fotky a nastav mu **Čítať a nahrávať nové**.
+2. V telefóne otvor **Nastavenia** a zapni **Zálohovať fotky**.
+3. Vyber počítač, priečinok a albumy a povoľ prístup k fotkám.
+
+Nové fotky, prípadne aj videá, sa potom kopírujú samy, keď je telefón v rovnakej Wi-Fi ako počítač a zdieľanie je zapnuté. Cez mobilné dáta nikdy. V počítači sa rozdelia podľa mesiacov. Nič sa nemaže ani neprepisuje, ani v telefóne, ani v počítači. Ak fotku zmažeš v telefóne, kópia v počítači ostane.
+
+### Synchronizácia medzi počítačmi
+
+Klikni na **Synchronizácia** vľavo hore, potom na **Nová synchronizácia**, a vyber počítač a priečinok na oboch stranách. Priečinok na druhom počítači musí mať nastavené **Čítať, nahrávať aj mazať**. Nastavuje sa to len na jednom z dvoch počítačov.
+
+Pri prvom spojení sa nič nezmaže. Potom sa každá zmena aj zmazanie prenesie na druhý počítač. Keď sa súbor zmenil na oboch, ostanú obe verzie. Zmazané a prepísané súbory ostávajú 30 dní medzi staršími verziami, najviac 5 GB. Ak by sa malo naraz zmazať alebo prepísať veľa súborov, appka sa najprv opýta.
+
+![Potvrdenie väčšej zmeny pri synchronizácii](docs/img/synchronizacia.png)
+
+Synchronizácia nenahrádza zálohu: čo zmažeš na jednom počítači, zmaže sa aj na druhom.
+
+### Total Commander
+
+Zo stránky [vydaní](../../releases/latest) stiahni `Patriks-WiFi-Share-…-total-commander.zip` a otvor ho v Total Commanderi, inštaláciu ponúkne sám. Appka musí bežať.
+
+Zariadenia nájdeš v **Sieti** pod **Patrik's WiFi Share**. V každom sú priečinky, ktoré zdieľa, a fungujú v nich bežné klávesy ako F5 na kopírovanie, aj náhľady fotiek.
+
+![Telefón a počítač v Total Commanderi](docs/img/total-commander.png)
+
+Aby bolo zariadenie hore ako disk, označ ho, stlač **Alt+Enter**, potom klikni pravým tlačidlom myši na prázdne miesto v hornej lište a vyber **Prilepiť**.
 
 ### 3D pohľad
 
@@ -135,6 +166,9 @@ python tests/test_page.py
 python tests/test_ftps.py
 python tests/test_fast.py
 python tests/test_app14.py
+python tests/test_app15.py
+python tests/test_sync.py
+python tests/test_commander.py
 ```
 
 Mobilnú appku zostavíš v priečinku [`android`](android) s JDK 21 a Android SDK:
@@ -144,11 +178,13 @@ cd android
 gradlew assembleDebug
 ```
 
+Plugin pre Total Commander zostaví `totalcmd/build.ps1`, treba k nemu Zig 0.17.1. Skúša ho `tests/test_wfx.py`.
+
 Samostatný program zostaví `build.ps1`, výsledok je v priečinku `dist`. Okno sa dá pozrieť aj v prehliadači s vymyslenými údajmi: `wifishare/ui/index.html#ukazka`.
 
 ### Nové vydanie
 
-Na GitHube otvor **Actions**, **Nové vydanie**, **Run workflow** a vyber druh zmeny. Číslo verzie sa zvýši samo podľa posledného vydania, testy prebehnú a do nového vydania sa pridá zip pre Windows aj APK pre Android.
+Na GitHube otvor **Actions**, **Nové vydanie**, **Run workflow** a vyber druh zmeny. Číslo verzie sa zvýši samo podľa posledného vydania, testy prebehnú a do nového vydania sa pridá zip pre Windows, APK pre Android aj plugin pre Total Commander.
 
 | Zmena | Príklad |
 |---|---|

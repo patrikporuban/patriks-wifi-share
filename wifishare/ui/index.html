@@ -37,7 +37,7 @@
   .col { min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 22px; padding: 28px 8px 28px 28px; }
   .col::-webkit-scrollbar { display: none; }
   .col::before, .col::after { content: ""; margin: auto 0; }        /* stred, ale pri pretečení sa dá posunúť */
-  .col.right { padding: 28px 28px 28px 8px; }
+  .col.right { padding: 28px 28px 28px 8px; } .col.left { padding-top: 62px; padding-bottom: 62px; }      /* hore je Synchronizácia; rovnako dole, aby stred ostal */
   .col.more { -webkit-mask-image: linear-gradient(transparent, #000 34px calc(100% - 34px), transparent); mask-image: linear-gradient(transparent, #000 34px calc(100% - 34px), transparent); }
 
   .part { flex: none; background: var(--part); border-radius: 4px 14px 14px 4px; }
@@ -179,6 +179,8 @@
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
 
   /* 3D pohľad: predmety kreslí space.js, tlačidlo konektora leží neviditeľne nad ním */
+  .syncs { position: absolute; z-index: 3; top: 16px; left: 28px; display: flex; align-items: center; gap: 8px; max-width: calc(50% - 86px); padding: 5px 14px 5px 11px; border-radius: 16px; background: var(--panel); color: var(--soft); font-size: 13px; } .syncs:hover { color: var(--text); } .syncs svg { flex: none; } .syncs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .syncs.ask { background: var(--read); color: var(--on-read); font-weight: 600; } .syncs.ask:hover { background: color-mix(in srgb, var(--read) 90%, #fff); } .syncs.bad { color: var(--bad); }
   .views { position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); display: flex; background: var(--panel); border-radius: 16px; padding: 3px; }
   .views button { padding: 3px 14px; border-radius: 13px; color: var(--soft); font-size: 13px; } .views button:hover { color: var(--text); } .views button[aria-checked=true] { background: var(--part-hi); color: var(--text); }
   #gl, #tags, #more3 { display: none; } .d3 #gl { display: block; position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; animation: appear .5s ease-out; }
@@ -189,6 +191,19 @@
   .tag { position: absolute; left: 0; top: 0; opacity: 0; max-width: var(--most, 176px); padding: 4px 8px; border-radius: 7px; line-height: 1.35; text-shadow: 0 0 5px var(--bg), 0 0 2px var(--bg), 0 1px 9px var(--bg); } button.tag { pointer-events: auto; } button.tag:hover { background: color-mix(in srgb, var(--part) 82%, transparent); }
   .tag b, .tag span, .tag i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tag b { font-weight: 600; } .tag span { font-size: 13px; color: var(--soft); } .tag .bad { color: var(--bad); } .tag.mini span, .tag.mini i { display: none; } .tag i { font-style: normal; font-size: 13px; color: var(--link); }
   #panel-share .part { background: none; } #panel-share .head { display: none; } #panel-share .body { padding: 0; }
+
+  /* synchronizácia */
+  .pairs { margin-top: 2px; } .pairs + .btn { margin-top: 8px; } .net .sub.wrap { white-space: normal; } .net dl { margin: 0; } .net dt { color: var(--soft); font-size: 13px; margin-top: 8px; } .net dt:first-child { margin-top: 0; } .net dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+  .net .acts, .leave .acts { flex-wrap: wrap; gap: 6px 16px; } .net .ask { margin: 2px 0 12px; } .net .rmtext { color: var(--soft); font-size: 13px; margin-top: 12px; }
+  .odd { margin-top: 12px; } .odd > button { color: var(--link); } .odd > button:hover { text-decoration: underline; } .odd > .sub { margin-top: 4px; white-space: normal; } .odd ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow-y: auto; scrollbar-color: #55585e transparent; } .odd li { padding: 4px 0; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+  #sync .ends { margin: 16px 0 0; text-align: left; } #sync .ends > div { display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 8px; background: var(--part); margin-bottom: 6px; } #sync .ends > div > div { flex: 1; min-width: 0; } #sync .ends span { display: block; color: var(--soft); font-size: 13px; } #sync .ends b { display: block; font-weight: 600; overflow-wrap: anywhere; max-height: 62px; overflow-y: auto; }
+  #sync ul.facts { margin: 12px 0 0; padding: 0 0 0 18px; text-align: left; font-size: 13px; color: var(--soft); } #sync .facts li { margin-top: 3px; }
+  #sync .where { font-weight: 600; overflow-wrap: anywhere; } #sync .none { margin-top: 16px; }
+  #sync table { margin: 12px auto 0; border-spacing: 14px 1px; font-variant-numeric: tabular-nums; } #sync th { font-weight: 400; color: var(--soft); font-size: 13px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #sync tbody th { text-align: left; } #sync td { font-weight: 600; }
+  #sync .sample { list-style: none; margin: 12px 0 0; padding: 8px 14px; max-height: 122px; overflow-y: auto; text-align: left; background: var(--well); border-radius: 8px; font-size: 13px; scrollbar-color: #55585e transparent; } .sample li { padding: 2px 0; overflow-wrap: anywhere; } .sample span { color: var(--soft); }
+  #sync .minor { display: flex; justify-content: center; gap: 20px; margin-top: 14px; font-size: 13px; } .minor button { color: var(--link); } .minor .rm { color: var(--bad); } .minor button:hover { text-decoration: underline; }
+  @media (max-height: 600px) { #sync { padding: 20px 28px; } #sync .sample { max-height: 76px; } #sync .row { margin-top: 14px; } #sync .minor { margin-top: 10px; } #sync p { margin-top: 4px; } }
+  .btn[aria-disabled=true] { background: var(--part); color: var(--soft); cursor: default; }
 
   /* siete */
   .net { background: var(--part); border-radius: 8px; margin-bottom: 8px; } .net .head { padding: 10px 14px; }
@@ -229,6 +244,7 @@
   <svg class="wires" id="wires" aria-hidden="true"></svg>
   <canvas id="gl" aria-hidden="true"></canvas>
   <div id="tags"></div>
+  <button class="syncs" id="syncBtn" data-sync hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg><span id="syncSay"></span></button>
   <div class="views" id="views" role="radiogroup" aria-label="Zobrazenie"><button role="radio" data-view="2" aria-checked="true">2D</button><button role="radio" data-view="3" aria-checked="false">3D</button></div>
   <div class="col left" id="shares"></div>
   <div class="mid">
@@ -281,9 +297,11 @@
 </aside>
 <aside class="panel" id="panel-dev" aria-labelledby="devName"><h2><span id="devName"></span> <button class="btn" data-close>Zavrieť</button></h2>
   <span class="sub" id="devSub"></span><div id="devTr"></div><div id="devNote"></div><div id="devFind"></div><div id="devList"></div><div class="tools" id="devTools"></div><div class="leave" id="devLeave"></div></aside>
+<aside class="panel" id="panel-sync" aria-label="Synchronizácia"><h2>Synchronizácia <button class="btn" data-close>Zavrieť</button></h2><div id="syncBox"></div></aside>
 <section class="inbox" id="inbox" aria-labelledby="inboxTitle" hidden></section>
 <dialog id="pair" tabindex="-1" aria-labelledby="pairTitle"></dialog>
 <dialog id="send" tabindex="-1" aria-labelledby="sendTitle"></dialog>
+<dialog id="sync" tabindex="-1" aria-labelledby="syncTitle"></dialog>
 <div class="aim" id="aim" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -325,6 +343,8 @@ const WHY = {
   changed: "Súbor sa medzitým zmenil", timeout: "Zariadenie neodpovedá", offline: "Zariadenie nie je dostupné", off: "Zdieľanie je vypnuté", gone: "Zariadenie už v sieti nie je",
   unsupported: "Druhé zariadenie to nevie, aktualizuj na ňom appku",
   nofiles: "Tieto súbory sa poslať nedajú", toomany: "Naraz je to priveľa súborov, pošli celý priečinok", nofolder: "Toto zariadenie nezdieľa žiadny priečinok, ktorý prijíma súbory",
+  nolocal: "Priečinok v tomto počítači sa nenašiel", overlap: "Tento priečinok už patrí do inej synchronizácie", ownfolder: "V tomto priečinku má svoje údaje táto appka, vyber iný",
+  notpc: "Synchronizovať sa dá len s počítačom s Windows", nopair: "Táto synchronizácia už neexistuje", noversions: "Zatiaľ tu žiadne staršie verzie nie sú",
   empty: "Napíš najprv text", toolong: "Text je pridlhý, pošli ho ako súbor", noclip: "V schránke nie je text", clipboard: "Schránku práve používa iný program, skús to znova", sendto: "Položku v Prieskumníkovi sa nepodarilo zmeniť",
   badaddress: "Napíš adresu v tvare 192.168.0.12", outside: "Táto adresa nie je v tvojej sieti", self: "Toto je adresa tohto počítača",
 };
@@ -442,6 +462,7 @@ function render(s) {
   renderPeer();
   renderSend(s);
   renderInbox(s);
+  renderSync(s);
 
   document.querySelectorAll("[data-ftp]").forEach((el) => { el.hidden = !s.ftp; });
   $("addrFact").hidden = !s.url || !s.ftp; $("url").textContent = s.url || "";
@@ -471,7 +492,7 @@ function render(s) {
   renderShare(deep);
   Backdrop.set(deep ? "none" : s.background, live);
   put($("log"), s.activity.map((a) => `<time>${a.t}</time><span class="${a.kind === "blocked" ? "blocked" : ""}">${esc(a.text)}</span>`).join("") || `<span style="grid-column:1/-1">Keď sa niekto pripojí alebo prenesie súbor, uvidíš to tu.</span>`);
-  const now = renderMoves(s) > 0 || !!s.pairing || !!qr;
+  const now = renderMoves(s) > 0 || !!s.pairing || !!qr || (s.sync || []).some((p) => p.state === "running");
   Drag.paint();
   drawWires();
   if (now !== brisk) { brisk = now; tick(); }
@@ -771,6 +792,179 @@ const Drag = (() => {
   return { paint };
 })();
 
+/* ---------- synchronizácia ---------- */
+let syncOpen = null, syncList = null, syncLeave = null, syncMore = null, syncDlg = null, syncAt = 0;       // syncDlg: { kind: "new" | "plan" }
+const SYNC_WHY = {
+  local_missing: "Priečinok v tomto počítači sa nenašiel. Ak je na inom disku, pripoj ho.", remote_missing: "Priečinok na druhom počítači sa nenašiel. Môže byť premenovaný alebo sa už nezdieľa.",
+  denied: "Priečinok na druhom počítači sa nedá meniť. Nastav mu tam Čítať, nahrávať aj mazať.", unpaired: "Počítače už nie sú prepojené. Prepoj ich znova a synchronizácia bude pokračovať.",
+  mismatch: "Na adrese druhého počítača je iné zariadenie", nospace: "Na jednom z počítačov nie je dosť miesta", toomany: "V priečinku je priveľa súborov, vyber menší", io: "Čítanie alebo zápis zlyhal, o chvíľu to skúsim znova",
+};
+const SYNC_ITEM = { exists: "Názov je už obsadený alebo sa líši len veľkosťou písmen", link: "Odkazy na iné miesto sa neprenášajú", badpath: "Názov sa nedá použiť alebo je priečinok priveľmi vnorený", busy: "Má ho otvorený iný program", denied: "Nie je k nemu prístup", io: "Čítanie alebo zápis zlyhal" };
+const syncWhy = (code) => (Object.hasOwn(SYNC_WHY, code) ? SYNC_WHY[code] : "Nepodarilo sa to, o chvíľu to skúsim znova");
+const itemWhy = (code) => (Object.hasOwn(SYNC_ITEM, code) ? SYNC_ITEM[code] : why(code));
+const PLAN_WHY = {
+  many: () => "Naraz sa má zmazať alebo prepísať veľa súborov.",
+  empty_local: () => "Priečinok v tomto počítači je prázdny, hoci naposledy v ňom súbory boli.", empty_remote: (n) => `Priečinok na počítači ${n} je prázdny, hoci naposledy v ňom súbory boli.`,
+  other_local: () => "Priečinok v tomto počítači nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok.", other_remote: (n) => `Priečinok na počítači ${n} nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok.`,
+};
+const planWhy = (code, name) => (Object.hasOwn(PLAN_WHY, code) ? PLAN_WHY[code](name) : "Tieto zmeny treba potvrdiť.");
+const folderOf = (path) => base(String(path).replace(/[\\/]+$/, "")) || path;
+function when(sec, now = new Date()) {
+  const d = new Date(sec * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), ago = Math.round((day(now) - day(d)) / 864e5), time = d.toLocaleTimeString("sk", { hour: "numeric", minute: "2-digit" });
+  return `${ago === 0 ? "dnes" : ago === 1 ? "včera" : `${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`}`} o ${time}`;
+}
+// Stav jedného páru slovami; druhá hodnota hovorí, či je to chyba.
+function syncText(p, s) {
+  if (p.state === "paused") return ["Pozastavené", false];
+  if (p.state === "waiting") return ["Čaká na potvrdenie", false];
+  if (!s.fast.running) return [s.status === "off" ? "Čaká, zdieľanie je vypnuté" : s.status === "offline" ? "Čaká na pripojenie k sieti" : "Čaká, v tejto sieti nezdieľam", false];
+  if (p.state === "running") return [p.total ? `Synchronizujem ${num(Math.min(p.done + 1, p.total))} z ${num(p.total)}` : "Porovnávam priečinky", false];
+  if (p.state === "offline") return [`Čaká, ${p.code === "timeout" ? "druhý počítač neodpovedá" : "druhý počítač nie je dostupný"}`, false];
+  if (p.state === "error") return [syncWhy(p.code), true];
+  return [p.last ? (p.problems ? `Zosynchronizované, vynechané: ${num(p.problems)}` : "Zosynchronizované") : "Porovnávam priečinky", false];
+}
+function syncHtml(p, s) {
+  const open = p.id === syncOpen, id = esc(p.id), name = esc(p.name), [text, bad] = syncText(p, s);
+  const head = `<button class="head" data-key="y${id}" data-syncopen="${id}" aria-expanded="${open}"><b>${esc(folderOf(p.local))}</b><span class="sub wrap ${bad ? "bad" : ""}">${open ? "" : `${name}. `}${esc(text)}</span></button>`;
+  if (!open) return `<div class="net">${head}</div>`;
+  const b = (act, label, cls = "") => `<button class="${cls}" data-key="y${act}${id}" data-syncact="${act}" data-id="${id}">${label}</button>`;
+  const r = p.recent || {}, did = [["up", "poslané"], ["down", "prijaté"], ["deleted", "zmazané"], ["conflicts", "v dvoch verziách"]].filter(([k]) => r[k]).map(([k, l]) => `${l} ${num(r[k])}`).join(", ");
+  const more = syncList?.id === p.id ? syncList : null;
+  const odd = (kind, count, label, note, row) => (!count ? "" : `<div class="odd"><button data-key="y${kind}${id}" data-syncmore="${kind}" aria-expanded="${syncMore === kind}">${label}: ${num(count)}</button>${syncMore !== kind ? "" : `<span class="sub">${note}</span><ul tabindex="0" aria-label="${label}">${(more?.[kind] || []).map(row).join("")}</ul>`}</div>`);
+  return `<div class="net">${head}<div class="body">
+    ${p.state === "waiting" ? `<button class="btn go ask" data-key="yplan${id}" data-syncplan="${id}">Pozrieť zmeny</button>` : ""}
+    <dl><dt>V tomto počítači</dt><dd>${esc(p.local)}</dd><dt>${name}</dt><dd>${esc(p.remote.split("/").join(" / "))}</dd><dt>Naposledy</dt><dd>${p.last ? when(p.last) + (did ? `, ${did}` : "") : "Ešte neprebehla"}</dd></dl>
+    ${odd("problems", p.problems, "Vynechané", "Tieto súbory a priečinky sa neprenášajú, ostali tak, ako boli.", ([path, code]) => `<li>${esc(path)}<span class="sub">${esc(itemWhy(code))}</span></li>`)}
+    ${odd("conflicts", p.conflicts, "V dvoch verziách", "Súbor sa zmenil na oboch počítačoch. Novšia verzia má pôvodný názov, druhá je vedľa nej ako obyčajný súbor.", (c) => `<li>${esc(c.copy)}<span class="sub">${when(c.at)}</span></li>`)}
+    ${syncLeave === p.id ? `<div class="rmtext">Súbory aj staršie verzie ostanú na oboch počítačoch. Len sa prestanú synchronizovať.</div><div class="acts">${b("stay", "Späť")}${b("remove", "Zrušiť synchronizáciu", "rm")}</div>`
+    : `<div class="acts">${p.state === "paused" ? b("resume", "Pokračovať") : (p.state === "waiting" ? "" : b("now", "Synchronizovať teraz")) + b("pause", "Pozastaviť")}${b("open", "Otvoriť priečinok")}${b("versions", "Staršie verzie")}${b("leave", "Zrušiť", "rm")}</div>`}</div></div>`;
+}
+function renderSync(s) {
+  const list = s.sync || [], ask = list.filter((p) => p.state === "waiting"), run = s.fast.running && list.find((p) => p.state === "running"), bad = s.fast.running && list.find((p) => p.state === "error"), btn = $("syncBtn");
+  btn.hidden = !s.can_sync; btn.classList.toggle("ask", !!ask.length); btn.classList.toggle("bad", !ask.length && !!bad);
+  $("syncSay").textContent = ask.length ? "Synchronizácia čaká na teba" : bad ? "Synchronizácia sa zastavila" : run?.total ? syncText(run, s)[0] : "Synchronizácia";
+  if (!list.some((p) => p.id === syncOpen)) { syncOpen = syncLeave = syncMore = null; if (list.length === 1) syncOpen = list[0].id; }
+  if ($("panel-sync").classList.contains("show")) {
+    put($("syncBox"), (list.length ? `<div class="pairs">${list.map((p) => syncHtml(p, s)).join("")}</div>` : `<div class="note" style="margin-top:0"><b>Rovnaký priečinok na dvoch počítačoch</b>Čo zmeníš v priečinku na jednom, zmení sa samo aj na druhom. Funguje to medzi počítačmi s Windows, kým sú oba v tvojej sieti.<div style="height:14px"></div></div>`)
+      + `<button class="btn ${list.length ? "" : "go"}" data-key="ynew" data-syncnew>Nová synchronizácia</button>`
+      + `<div class="note" style="margin-top:22px"><b>Fotky z telefónu</b>Zálohujú sa samy, zapneš to v telefóne: Nastavenia, Zálohovať fotky. Tu len niektorému priečinku nastav Čítať a nahrávať nové.</div>`);
+    const p = list.find((x) => x.id === syncOpen), sig = p && syncMore ? [p.id, p.last, p.problems, p.conflicts].join() : null;
+    if (sig && syncList?.sig !== sig) { syncList = { ...(syncList?.id === p.id ? syncList : {}), id: p.id, sig }; api.sync_detail(p.id).then((r) => { if (syncList?.sig === sig && !r.error) { Object.assign(syncList, r); renderSync(state); } }).catch(() => {}); }
+  }
+  renderSyncDlg(s);
+}
+function showSync(id) {
+  const from = panel.from, had = !!document.querySelector(".panel.show"); if (id) { syncOpen = id; syncLeave = syncMore = null; }
+  peer = null; Thumbs.leave(); clearTimeout(findTimer);
+  panel("sync"); if (had) panel.from = from;
+  $("panel-sync").scrollTop = 0; renderSync(state);
+}
+// Upozornenie pri hodinách: ukáže pár, ktorý čaká, a rovno aj to, čo sa má zmeniť.
+window.onSyncBalloon = () => pull()?.then(() => { const p = (state.sync || []).find((x) => x.state === "waiting"); if (!p || document.querySelector("dialog[open]")) return; showSync(p.id); openPlan(p.id); });
+
+/* dialóg: nová synchronizácia a potvrdenie zmien */
+function newSync(fp) { syncDlg = { kind: "new", fp: null, path: "", items: null, chosen: false, picked: null, busy: false, error: null, seq: 0 }; if (fp) syncBrowse(fp, ""); else renderSyncDlg(state); }
+async function syncBrowse(fp, path) {
+  const q = syncDlg, n = ++q.seq; Object.assign(q, { fp, path, items: null, chosen: false, error: null }); renderSyncDlg(state);
+  const r = await api.browse(fp, path).catch(() => ({ error: "io" }));
+  if (syncDlg !== q || q.seq !== n) return;
+  if (r.error) q.error = why(r.error); else q.items = r.items.filter((x) => x.dir && (path || x.mode === "full")).map((x) => x.name).sort((a, b) => a.localeCompare(b, "sk", { numeric: true }));
+  renderSyncDlg(state);
+}
+async function openPlan(id, changed) {
+  const q = syncDlg = { kind: "plan", id, plan: null, busy: false, error: changed ? "Medzitým sa zmenili ďalšie súbory. Toto je nový zoznam." : null };
+  const r = await api.sync_detail(id).catch(() => ({ error: "io" }));
+  if (syncDlg !== q) return;
+  if (r.error || !r.plan) { closeSync(); return toast(r.error ? why(r.error) : "Už netreba nič potvrdiť"); }
+  q.plan = r.plan; renderSyncDlg(state);
+}
+function closeSync() { syncDlg = null; renderSyncDlg(state); }
+function newHtml(q, s) {
+  const err = `<p class="err" role="alert">${esc(q.error || "")}</p>`, cancel = `<button class="btn" data-syncclose>Zrušiť</button>`;
+  if (!q.fp) {
+    const list = rows.filter((d) => d.fast && s.paired.find((x) => x.fp === d.key)?.kind === "windows");
+    const body = !s.fast.running ? `<p class="none">${s.status === "off" ? "Zdieľanie je vypnuté. Zapni ho a skús to znova." : "V tejto sieti teraz nezdieľam. Skús to vo svojej sieti."}</p>`
+      : !list.length ? `<p class="none">Zatiaľ nie je prepojený žiadny počítač s Windows. Fotky z telefónu zálohuje appka v telefóne: Nastavenia, Zálohovať fotky.</p>`
+      : `<div class="picks">${list.map((d) => `<button data-key="qd${esc(d.key)}" data-qdev="${esc(d.key)}" aria-disabled="${!d.online}"><b>${esc(d.name)}</b><span>${d.online ? "Online" : "Offline"}</span></button>`).join("")}</div>`;
+    return `<h2 id="syncTitle">S ktorým počítačom?</h2>${body}${err}<div class="row">${cancel}</div>`;
+  }
+  const name = esc(nameOf(q.fp)), way = esc(q.path.split("/").join(" / "));
+  if (!q.chosen) {
+    const body = q.error ? "" : !q.items ? `<p class="soft none">Načítavam</p>` : q.items.length ? `<div class="picks">${q.items.map((n, i) => `<button data-key="qf${i}" data-qfolder="${i}"><b>${esc(n)}</b></button>`).join("")}</div>`
+      : `<p class="none ${q.path ? "soft" : ""}">${q.path ? "Ďalšie priečinky v ňom nie sú." : `${name} nezdieľa žiadny priečinok, ktorý sa dá meniť. Otvor na ňom Patrik's WiFi Share, klikni na zdieľaný priečinok a vyber ${MODES.full[0]}.`}</p>`;
+    return `<h2 id="syncTitle">Ktorý priečinok na počítači ${name}?</h2>${q.path ? `<p class="where">${way}</p>` : ""}${body}${err}
+      <div class="row">${q.path && !q.error ? `<button class="btn go" data-key="quse" data-quse>Vybrať tento</button>` : ""}${q.error ? `<button class="btn" data-key="qagain" data-qagain>Skúsiť znova</button>` : ""}<button class="btn" data-key="qback" data-qback>Späť</button>${cancel}</div>`;
+  }
+  return `<h2 id="syncTitle">Nová synchronizácia</h2>
+    <div class="ends"><div><div><span>V tomto počítači</span><b>${q.picked ? esc(q.picked.path) : "Zatiaľ nevybraný"}</b></div><button class="btn" data-key="qlocal" data-qlocal>${q.picked ? "Zmeniť" : "Vybrať"}</button></div>
+    <div><div><span>${name}</span><b>${way}</b></div><button class="btn" data-key="qback" data-qback>Zmeniť</button></div></div>
+    <ul class="facts"><li>Najprv sa oba priečinky spoja a nič sa nezmaže. Ak sa súbor líši, ostanú obe verzie.</li><li>Potom sa každá zmena aj zmazanie prenesie na druhý počítač.</li><li>Staršie verzie ostanú 30 dní, najviac 5 GB.</li><li>Na druhom počítači pribudne priečinok .wfs-sync, nemaž ho.</li><li>Nastav to len na jednom z týchto dvoch počítačov.</li></ul>${err}
+    <div class="row"><button class="btn go" data-key="qgo" data-qgo aria-disabled="${!q.picked || q.busy}">Začať</button>${cancel}</div>`;
+}
+function planHtml(q, s) {
+  const l = q.plan, p = s.sync.find((x) => x.id === q.id), name = p.name, merge = l.why.some((w) => w.startsWith("other_"));
+  const rowsOf = [["Zmaže sa", l.delete_local, l.delete_remote], ["Prepíše sa", l.replace_local, l.replace_remote], ["Pribudne", l.copy_local, l.copy_remote]].filter(([, a, b]) => a || b);
+  const risky = l.delete_local + l.delete_remote + l.replace_local + l.replace_remote, left = risky - l.sample.length;
+  return `<h2 id="syncTitle">Potvrdiť zmeny?</h2><p class="soft">${esc(folderOf(p.local))} a ${esc(name)}</p>
+    ${l.why.map((w) => `<p>${esc(planWhy(w, name))}</p>`).join("")}${merge ? `<p>Po potvrdení sa priečinky spoja ako na začiatku.${risky ? "" : " Nič sa nezmaže."}</p>` : ""}
+    ${rowsOf.length ? `<table><thead><tr><td></td><th scope="col">Tu</th><th scope="col">${esc(name)}</th></tr></thead><tbody>${rowsOf.map(([t, a, b]) => `<tr><th scope="row">${t}</th><td>${num(a)}</td><td>${num(b)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${l.conflicts ? `<p class="soft">V dvoch verziách ostane ${files(l.conflicts)}.</p>` : ""}
+    ${l.sample.length ? `<ul class="sample" tabindex="0" aria-label="Súbory, ktoré sa zmažú alebo prepíšu">${l.sample.map(([side, what, rel]) => `<li>${esc(rel)} <span>${what === "delete" ? "zmaže sa" : "prepíše sa"} ${side === "local" ? "tu" : "na druhom počítači"}</span></li>`).join("")}${left > 0 ? `<li><span>a ďalšie: ${num(left)}</span></li>` : ""}</ul>` : ""}
+    ${risky ? `<p class="soft">Zmazané a prepísané súbory ostanú 30 dní medzi staršími verziami, najviac 5 GB.</p>` : ""}${q.error ? `<p class="err" role="alert">${esc(q.error)}</p>` : ""}
+    <div class="row"><button class="btn" data-key="pyes" data-planyes>${l.delete_local + l.delete_remote ? "Potvrdiť aj mazanie" : "Potvrdiť"}</button><button class="btn" data-key="pno" data-syncclose>Rozhodnúť neskôr</button></div>
+    <div class="minor"><button data-key="ppause" data-planpause>Pozastaviť</button><button class="rm" data-key="pdrop" data-plandrop>Zrušiť synchronizáciu</button></div>`;
+}
+function renderSyncDlg(s) {
+  const dlg = $("sync"), q = syncDlg;
+  if (q?.kind === "plan" && q.plan && !q.busy) {                       // kým sa číta zoznam, plán sa mohol zmeniť alebo skončiť
+    const p = (s.sync || []).find((x) => x.id === q.id);
+    if (!p || p.state !== "waiting" || !p.token) syncDlg = null; else if (p.token !== q.plan.token) return void openPlan(q.id, true);
+  }
+  if (!syncDlg) { if (dlg.open) dlg.close(); dlg._html = dlg._step = null; return; }
+  if (q.kind === "plan" && !q.plan) return;
+  const before = dlg._html; put(dlg, q.kind === "plan" ? planHtml(q, s) : newHtml(q, s));
+  if (dlg.open && dlg._html === before) return;
+  const step = q.kind === "plan" ? q.plan.token : `${q.fp} ${q.path} ${q.chosen} ${!!q.items}`, moved = step !== dlg._step || !dlg.open;
+  if (moved) { syncAt = performance.now(); dlg._step = step; }
+  if (!dlg.open) dlg.showModal();
+  if (moved || !dlg.contains(document.activeElement)) { dlg.focus(); dlg.scrollTop = 0; }        // nič nie je predvolené, Enter teda nič nepotvrdí
+}
+async function syncClick(d) {
+  const q = syncDlg;
+  if ("syncclose" in d) return closeSync();
+  if (!q || q.busy || performance.now() - syncAt < 400) return;         // klik, ktorý patril niečomu pod dialógom alebo predošlému zoznamu
+  if (q.kind === "plan") {
+    if ("plandrop" in d) { closeSync(); showSync(q.id); syncLeave = q.id; renderSync(state); return $("syncBox").querySelector('[data-syncact="stay"]')?.focus(); }
+    q.busy = true;
+    const r = await ("planpause" in d ? api.sync_act("pause", q.id) : api.sync_confirm(q.id, q.plan.token)).catch(() => ({ error: "io" })); q.busy = false;
+    if (syncDlg !== q) return;
+    if (r.error) { q.error = why(r.error); return renderSyncDlg(state); }
+    if (r.ok === false) { if (r.plan) { await pull(); return openPlan(q.id, true); } toast("Už netreba nič potvrdiť"); } else toast("planpause" in d ? "Synchronizácia je pozastavená" : "Potvrdené, pokračujem");
+    closeSync(); return pull();
+  }
+  if (d.qdev) { if (rows.find((x) => x.key === d.qdev)?.online) syncBrowse(d.qdev, ""); else { q.error = why("offline"); renderSyncDlg(state); } }
+  else if (d.qfolder) syncBrowse(q.fp, join(q.path, q.items[+d.qfolder]));
+  else if ("quse" in d) { q.chosen = true; renderSyncDlg(state); $("sync").querySelector("[data-qlocal]").focus(); }
+  else if ("qagain" in d) syncBrowse(q.fp, q.path);
+  else if ("qback" in d) { if (q.chosen) syncBrowse(q.fp, above(q.path)); else if (q.path) syncBrowse(q.fp, above(q.path)); else { q.seq++; Object.assign(q, { fp: null, items: null, error: null }); renderSyncDlg(state); } }
+  else if ("qlocal" in d) {
+    if (picking) return; picking = true; q.busy = true;
+    const r = await api.sync_pick().catch(() => ({ error: "io" })); picking = q.busy = false; if (syncDlg !== q) return;
+    q.error = r.error ? why(r.error) : null; if (r.id) q.picked = r; renderSyncDlg(state); $("sync").querySelector(r.id ? "[data-qgo]" : "[data-qlocal]").focus();
+  } else if ("qgo" in d && q.picked) {
+    q.busy = true; q.error = null; renderSyncDlg(state);
+    const r = await api.sync_add(q.fp, q.path, q.picked.id).catch(() => ({ error: "io" })); q.busy = false; if (syncDlg !== q) return pull();
+    if (r.error) { q.error = why(r.error); return renderSyncDlg(state); }
+    syncDlg = null; await pull(); showSync(r.id); toast("Synchronizácia sa začala");
+  }
+}
+async function syncAct(act, id) {
+  if (act === "leave" || act === "stay") { syncLeave = act === "leave" ? id : null; renderSync(state); return $("syncBox").querySelector(act === "leave" ? '[data-syncact="stay"]' : '[data-syncact="leave"]')?.focus(); }
+  const r = await api.sync_act(act, id).catch(() => ({ error: "io" }));
+  if (r?.error) toast(why(r.error)); else if (act === "remove") { syncLeave = null; toast("Synchronizácia je zrušená, súbory ostali"); } else if (act === "now") toast(state.fast.running ? "Pozriem sa na zmeny" : syncText({ state: "idle" }, state)[0]);
+  await pull(); if (act === "remove") $("syncBox").querySelector("[data-syncnew]")?.focus();
+}
+
 /* ---------- prijaté texty ---------- */
 async function renderInbox(s) {
   const box = $("inbox"), list = s.notes || [], top = list[list.length - 1];
@@ -874,8 +1068,9 @@ function renderPeer() {
   const tools = (!ready ? "" : (n || (p.path && p.items.length && !p.hits) ? `<button class="btn go" data-key="get" data-get>${n ? `Stiahnuť vybrané (${num(n)})` : "Stiahnuť všetko"}</button>` : "")
     + (write ? `<button class="btn" data-key="sf" data-send="0">Poslať súbory</button><button class="btn" data-key="sd" data-send="1">Poslať priečinok</button>` : "")) + (p.can.has("note") && !p.writing ? `<button class="btn" data-key="note" data-note>Poslať text</button>` : "");
   put($("devTools"), tools);
-  put($("devLeave"), p.leaving ? `Zariadenia sa prestanú vidieť a na nové prepojenie bude treba kód.<div class="acts"><button data-key="stay" data-stay>Späť</button><button class="rm" data-key="unpair" data-unpair>Zrušiť prepojenie</button></div>`
-    : `<div class="acts"><button class="rm" data-key="leave" data-leave>Zrušiť prepojenie</button></div>`);
+  const synced = (state.sync || []).filter((x) => x.fp === p.fp);
+  put($("devLeave"), p.leaving ? `Zariadenia sa prestanú vidieť a na nové prepojenie bude treba kód.${synced.length ? ` Zastaví sa aj synchronizácia: ${synced.map((x) => esc(folderOf(x.local))).join(", ")}. Súbory ostanú na oboch počítačoch.` : ""}<div class="acts"><button data-key="stay" data-stay>Späť</button><button class="rm" data-key="unpair" data-unpair>Zrušiť prepojenie</button></div>`
+    : `<div class="acts">${state.can_sync && info.kind === "windows" && (synced.length || online) ? `<button data-key="devsync" data-devsync>${synced.length ? `Synchronizácia (${num(synced.length)})` : "Synchronizovať priečinok"}</button>` : ""}<button class="rm" data-key="leave" data-leave>Zrušiť prepojenie</button></div>`);
 }
 // Výber súborov otvára okno Windows; kým je otvorené, druhé sa neotvorí.
 async function pickAnd(start) {
@@ -1097,6 +1292,15 @@ document.addEventListener("click", (e) => {
     else if (d.sendfolder) deliver(sending.parcel, sending.fp, sending.folders[+d.sendfolder]);
     return;
   }
+  if (b.closest("#sync")) return void syncClick(d);
+  if (b.closest("#panel-sync") && !("close" in d)) {
+    if (d.syncopen) { syncOpen = syncOpen === d.syncopen ? null : d.syncopen; syncLeave = syncMore = null; renderSync(state); }
+    else if (d.syncmore) { syncMore = syncMore === d.syncmore ? null : d.syncmore; renderSync(state); }
+    else if (d.syncplan) openPlan(d.syncplan);
+    else if (d.syncact) syncAct(d.syncact, d.id);
+    else if ("syncnew" in d) newSync();
+    return;
+  }
   if (b.closest("#inbox")) {
     if ("notecopy" in d) api.copy_note(noteOpen).then((r) => toast(r?.error ? why(r.error) : "Text skopírovaný"));
     else if (d.notelink) api.open_note_link(noteOpen, +d.notelink);
@@ -1128,6 +1332,7 @@ document.addEventListener("click", (e) => {
     else if (d.transfer === "open") api.open_download(d.id);
     else if (d.transfer) api.transfer(d.transfer, d.id).then((r) => { if (r?.error) toast(why(r.error)); pull(); });
     else if ("leave" in d || "stay" in d) { p.leaving = "leave" in d; renderPeer(); $("devLeave").querySelector("button").focus(); }
+    else if ("devsync" in d) { const fp = p.fp, one = state.sync.find((x) => x.fp === fp); showSync(one?.id); if (!one) newSync(fp); }
     else if ("unpair" in d) { const n = $("devName").textContent; call("unpair", p.fp).then(() => toast(`${n} už nie je prepojené`)); }
     else if ("close" in d) panel(null);
     return;
@@ -1138,6 +1343,7 @@ document.addEventListener("click", (e) => {
   else if (d.pair) pairWith({ id: d.pair });
   else if ("manual" in d) { manual = true; render(state); }
   else if ("qr" in d) showQr();
+  else if ("sync" in d) showSync((state.sync.find((p) => p.state === "waiting") || state.sync.find((p) => p.state === "error"))?.id);
   else if ("release" in d) api.open_release();
   else if (b.id === "sendTo") call("set_send_to", !state.send_to).then((r) => { if (r?.failed) toast(why(r.failed)); });
   else if (b.id === "newVer") call("set_update_notice", !state.update_notice);
@@ -1204,6 +1410,7 @@ $("pair").addEventListener("cancel", (e) => {
   else if (state.pairing.state === "failed") api.pair_dismiss().then(pull);
   else answer(false);
 });
+$("sync").addEventListener("cancel", (e) => { e.preventDefault(); if (!syncDlg?.busy) closeSync(); });
 $("send").addEventListener("cancel", (e) => { e.preventDefault(); closeSend(); });
 // Okno schované k hodinám to samo nezistí, hlási to app.py
 let shown = true;
@@ -1217,8 +1424,12 @@ let demo = {
   status: "on", message: "", network: "Domáca sieť", url: "ftpes://192.168.0.20:2121", enabled: true, autostart: true, username: "share", password: "ukazka-hesla", port: 2121, firewall: false,
   shares: [{ path: "C:\\Hry\\Prenos", name: "Prenos hier", mode: "upload", enabled: true, exists: true }, { path: "D:\\Fotky\\2026", name: "Fotky 2026", mode: "read", enabled: true, exists: true }, { path: "D:\\Stiahnuté", name: "Stiahnuté", mode: "full", enabled: false, exists: true }],
   version: "1.0.0", device_name: "Notebook", share_look: true, discover: true, ftp: true, ftp_plain: false, ftp_error: null, fast: { running: true, error: null, address: "192.168.0.20:2122", qr: true }, pairing: null,
+  can_sync: true, sync: [
+    { id: "00000001", fp: "b2", name: "Pracovný PC", remote: "Dokumenty", local: "D:\\Práca\\Dokumenty", state: "idle", code: "", last: Date.now() / 1000 - 540, done: 4, total: 4, files: 1284, recent: { up: 3, down: 1, deleted: 0, conflicts: 1 }, problems: 3, conflicts: 2, token: null },
+    { id: "00000002", fp: "b2", name: "Pracovný PC", remote: "Fotky/2026/Tatry", local: "E:\\Fotky\\Tatry", state: "waiting", code: "", last: Date.now() / 1000 - 90000, done: 0, total: 0, files: 312, recent: {}, problems: 0, conflicts: 0, token: "aaaaaaaaaaaaaaaa" },
+    { id: "00000003", fp: "b2", name: "Pracovný PC", remote: "Projekty", local: "D:\\Projekty", state: "paused", code: "", last: 1764660000, done: 0, total: 0, files: 87, recent: {}, problems: 0, conflicts: 0, token: null }],
   qr: null, notes: [], parcel: null, last_folder: {}, send_to: true, update_notice: true, update: null,
-  paired: [{ fp: "a1", name: "Galaxy S25", kind: "android", online: true, addr: "192.168.0.31", can: ["note", "thumb", "find", "qr"] }, { fp: "b2", name: "Pracovný PC", kind: "windows", online: false, addr: null }],
+  paired: [{ fp: "a1", name: "Galaxy S25", kind: "android", online: true, addr: "192.168.0.31", can: ["note", "thumb", "find", "qr"] }, { fp: "b2", name: "Pracovný PC", kind: "windows", online: true, addr: "192.168.0.23", can: ["note", "find"] }],
   nearby: [{ id: "c3", name: "Tablet v obývačke", kind: "android", addr: "192.168.0.44", port: 2122, fp: null }], transfers: [],
   devices: [{ ip: "192.168.0.31", name: "Herný PC", share: "C:\\Hry\\Prenos", file: "Details.zip", direction: "down", active: true, percent: 64, via: "ftps", rate: 3100000 }, { ip: "192.168.0.42", name: "Telefón", share: "D:\\Fotky\\2026", file: "IMG_2041.jpg", direction: "down", active: false, percent: null }],
   theme: "royal", background: "dots", sounds: true, view3d: false, here: "Domáca sieť", current: { name: "Domáca sieť", new: false },
@@ -1230,6 +1441,11 @@ const demoFiles = {
   "Fotoaparát": [{ name: "Tatry", dir: true }, { name: "IMG_2041.jpg", size: 4812034 }, { name: "IMG_2042.jpg", size: 5120330 }, { name: "Video z výletu.mp4", size: 1843201234 }],
   "Prijaté": [{ name: "Dokumenty", dir: true }, { name: "Rozpis služieb.pdf", size: 312044 }],
   "*": Array.from({ length: 14 }, (_, i) => ({ name: `IMG_${2101 + i}.jpg`, size: 3900000 + i * 91000 })),
+};
+const demoPc = { "": [{ name: "Dokumenty", dir: true, mode: "full" }, { name: "Fotky", dir: true, mode: "full" }, { name: "Filmy", dir: true, mode: "read" }], "Dokumenty": [{ name: "Faktúry", dir: true }, { name: "Škola", dir: true }, { name: "Zmluvy", dir: true }, { name: "Rozpočet.xlsx", size: 48210 }] };
+const demoDetail = {
+  "00000001": { plan: null, problems: [["Archív/~odkaz", "link"], ["Účty/marec.xlsx", "busy"], ["Rozpis služieb.pdf", "denied"]], conflicts: [{ path: "Rozpočet.xlsx", copy: "Rozpočet (konflikt, Pracovný PC, 2026-12-22 18.40).xlsx", device: "Pracovný PC", at: Date.now() / 1000 - 540 }, { path: "Zmluvy/Nájom.docx", copy: "Zmluvy/Nájom (konflikt, Notebook, 2026-12-20 09.12).docx", device: "Notebook", at: 1766218320 }] },
+  "00000002": { problems: [], conflicts: [], plan: { token: "aaaaaaaaaaaaaaaa", why: ["many"], files: 312, delete_local: 0, delete_remote: 148, replace_local: 0, replace_remote: 6, copy_local: 0, copy_remote: 12, conflicts: 1, sample: Array.from({ length: 100 }, (_, i) => ["remote", i < 94 ? "delete" : "replace", `Chata/IMG_${2101 + i}.jpg`]) } },
 };
 const demoNotes = {};
 function demoNote(name, text, links = []) { const id = "n" + (demo.notes.length + 1); demoNotes[id] = { text, links }; demo.notes.push({ id, name }); }
@@ -1259,6 +1475,10 @@ function mockApi() {
   const drop = (id) => { if (demo.parcel?.id === id) demo.parcel = null; };
   return { drop_files: async (names) => ({ id: "x1", count: names.length, names: names.slice(0, 3) }), drop_parcel: async (id) => { drop(id); return true; }, send_parcel: async (id, fp, to) => { drop(id); demo.last_folder[fp] = to; return demoTransfer(fp, "up", "Zmluva.pdf"); },
     send_note: async () => ({}), read_clipboard: async () => ({ text: "https://sk.wikipedia.org/wiki/Tatry" }), read_note: async (id) => demoNotes[id], copy_note: async () => ({}), open_note_link: ok, close_note: (id) => { demo.notes = demo.notes.filter((n) => n.id !== id); return st(); },
+    sync_pick: async () => ({ id: "p1", path: "D:\\Práca\\Škola" }), sync_detail: async (id) => structuredClone(demoDetail[id] || { plan: null, problems: [], conflicts: [] }),
+    sync_add: async (fp, remote) => { const id = `0000001${demo.sync.length}`; demo.sync.push({ id, fp, name: demo.paired.find((d) => d.fp === fp).name, remote, local: "D:\\Práca\\Škola", state: "running", code: "", last: 0, done: 12, total: 40, files: 0, recent: {}, problems: 0, conflicts: 0, token: null }); return { id }; },
+    sync_act: async (act, id) => { const p = demo.sync.find((x) => x.id === id); if (act === "remove") demo.sync = demo.sync.filter((x) => x !== p); else if (act === "pause") p.state = "paused"; else if (act === "resume") p.state = p.token ? "waiting" : "idle"; return {}; },
+    sync_confirm: async (id) => { const p = demo.sync.find((x) => x.id === id); Object.assign(p, { state: "running", token: null, done: 20, total: 166 }); return { ok: true }; },
     thumb: async (fp, path) => (path.endsWith("4.jpg") ? { error: "notfound" } : { src: demoPicture(path) }), find: async (fp, path, text) => ({ items: demoFind(path, text), cut: false }),
     qr_start: async () => { demo.qr = { state: "shown" }; return { svg: demoQr(), left: 120 }; }, qr_stop: async () => { demo.qr = null; return {}; }, open_release: ok, set_send_to: (v) => { demo.send_to = v; return st(); }, set_update_notice: (v) => { demo.update_notice = v; if (!v) demo.update = null; return st(); },
     get_state: st, copy: ok, refresh: ok, open_folder: ok, add_firewall_rule: ok, add_share: st, set_credentials: st, new_password: st, set_network: (n, v) => { demo.networks.find((x) => x.name === n).allow = v; return st(); }, forget_network: (n) => { demo.networks = demo.networks.filter((x) => x.name !== n); return st(); },
@@ -1273,7 +1493,7 @@ function mockApi() {
     pair_address: async (a) => (/^\d+(\.\d+){3}(:\d+)?$/.test(a) ? (demo.pairing = { name: a, kind: null, incoming: false, state: "connecting", code: null, error: null }, {}) : { error: "badaddress" }),
     pair_answer: async (ok) => { const p = demo.pairing; if (ok && p.state === "compare") { p.state = "waiting"; setTimeout(() => { demo.pairing = null; demo.nearby = demo.nearby.filter((x) => x.name !== p.name); demo.paired.push({ fp: "z" + p.name, name: p.name, kind: p.kind, online: true }); }, 1500); } else demo.pairing = null; return {}; },
     pair_dismiss: async () => { demo.pairing = null; return {}; }, unpair: (fp) => { demo.paired = demo.paired.filter((d) => d.fp !== fp); return st(); },
-    browse: async (fp, path) => ({ items: structuredClone(demoFiles[path.split("/").length > 1 ? "*" : path] || []) }), open_download: ok,
+    browse: async (fp, path) => ({ items: structuredClone((fp === "b2" ? demoPc[path] : demoFiles[path.split("/").length > 1 ? "*" : path]) || []) }), open_download: ok,
     download: async (fp, paths) => demoTransfer(fp, "down", base(paths[0])), upload: async (fp) => demoTransfer(fp, "up", "Zmluva.pdf"),
     transfer: async (act, id) => { const t = demo.transfers.find((x) => x.id === id); if (act === "clear") demo.transfers = demo.transfers.filter((x) => x !== t); else t.state = act === "cancel" ? "cancelled" : "running"; return {}; },
     rename_device: (ip, n) => { demo.devices.find((d) => d.ip === ip).name = n; return st(); } };

@@ -11,6 +11,7 @@ import ctypes
 import json
 import os
 import re
+import secrets
 import socket
 import sys
 import threading
@@ -21,6 +22,7 @@ from pathlib import Path
 import pystray
 import webview
 
+import commander
 import core
 import icon
 import sounds
@@ -133,6 +135,7 @@ class Api:
         self._window: webview.Window | None = None
         self._dest = str(Path.home() / "Downloads")     # naposledy zvolený cieľ sťahovania
         self._dests: dict[str, str] = {}                # prenos → kam sa sťahuje
+        self._picked: tuple[str, str] | None = None     # priečinok vybraný na synchronizáciu, stránka pozná len jeho číslo
 
     def get_state(self):
         return self._ctl.state()
@@ -296,7 +299,7 @@ class Api:
         return self.get_state()
 
     def browse(self, fp, path):
-        return self._fast(lambda n: {"items": n.list(str(fp), str(path))})
+        return self._fast(lambda n: {"items": [x for x in n.list(str(fp), str(path)) if not core.sync_hidden(x["name"])]})
 
     def _pick(self, kind, **options) -> list[str]:
         res = self._window.create_file_dialog(kind, **options)
@@ -418,8 +421,76 @@ class Api:
 
         def go(node):
             r = node.find(str(fp), str(path), text)
-            return {"items": r["items"], "cut": bool(r["cut"])}
+            return {"items": [x for x in r["items"] if not core.sync_hidden(x["name"])], "cut": bool(r["cut"])}
         return self._fast(go)
+
+    # -- synchronizácia; cestu v tomto počítači určí len okno Windows, stránka ju vidí, ale zadať ju nemôže
+    def _pair(self, id) -> dict | None:
+        return next((p for p in self._ctl.sync_list() if p["id"] == id), None) if isinstance(id, str) else None
+
+    def _sync(self, fn) -> dict:
+        try:
+            return fn(self._ctl.sync) or {}
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, "code", None)
+            if not code:
+                core.log.error("Synchronizácia: %s", type(e).__name__)      # v texte chyby môže byť názov súboru
+            return {"error": str(code or "io")}
+
+    def sync_pick(self):
+        picked = self._pick(webview.FileDialog.FOLDER)
+        if not picked:
+            return {}
+        self._picked = secrets.token_hex(8), picked[0]
+        return {"id": self._picked[0], "path": picked[0]}
+
+    def sync_add(self, fp, remote, picked):
+        if not self._ctl.sync:
+            return {"error": "off"}
+        device = next((d for d in self._ctl.node.paired() if d["fp"] == fp), None)
+        if not device:
+            return {"error": "unpaired"}
+        if device["kind"] != "windows":
+            return {"error": "notpc"}
+        if not self._picked or picked != self._picked[0]:
+            return {"error": "nolocal"}
+        if not isinstance(remote, str) or not 0 < len(remote) <= 4096:
+            return {"error": "badpath"}
+
+        def go(engine):
+            try:
+                id = engine.add(fp, remote, self._picked[1])
+            except core.fast.FastError as e:
+                return {"error": {"notfound": "nolocal", "exists": "overlap", "denied": "ownfolder"}.get(e.code, e.code)}
+            self._picked = None
+            return {"id": id}
+        return self._sync(go)
+
+    def sync_act(self, action, id):
+        p = self._pair(id)
+        if not p:
+            return {"error": "nopair"}
+        if action in ("open", "versions"):
+            path = p["local"] if action == "open" else p["versions_local"]
+            if not os.path.isdir(path):
+                return {"error": "nolocal" if action == "open" else "noversions"}
+            return self._sync(lambda _: os.startfile(path))
+        do = {"pause": lambda e: e.pause(id, True), "resume": lambda e: e.pause(id, False), "now": lambda e: e.sync_now(id),
+              "remove": lambda e: e.remove(id)}.get(action) if isinstance(action, str) else None
+        return self._sync(do) if do else {"error": "io"}
+
+    def sync_detail(self, id):
+        p = self._pair(id)
+        return {k: p[k] for k in ("plan", "conflicts", "problems")} if p else {"error": "nopair"}
+
+    def sync_confirm(self, id, token):
+        """Potvrdí len plán, ktorý bol na obrazovke. Ak už platí iný, vráti ten a nič sa nespustí."""
+        if not self._pair(id):
+            return {"error": "nopair"}
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{16}", token):
+            return {"error": "io"}
+        r = self._sync(lambda e: {"ok": e.confirm(id, token) is True})
+        return r if r.get("ok") or "error" in r else r | {"plan": (self._pair(id) or {}).get("plan")}
 
     # -- QR kód
     def qr_start(self):
@@ -500,12 +571,14 @@ class App:
             except OSError:
                 core.log.exception("Poslať do")
         webview.dom._dnd_state["num_listeners"] = 1      # inak pywebview cesty pustených súborov zahodí
+        self.commander = commander.Server(lambda: self.ctl.node if self.ctl.fast_running else None)
         self.updates = update.Checker(self.ctl, core.VERSION, core.PACKAGED)
         self.window.events.minimized += self.api.qr_stop
         self.window.events.shown += lambda: tint_title_bar(theme_of(self.ctl.cfg)["bg"])
         self.window.events.closing += self._on_closing
         self.tray = Tray(core.APP_NAME, icon.draw("off"), core.APP_TITLE, menu=self._menu())
-        self.tray.on_balloon_click = self.show
+        self.tray.on_balloon_click = self._balloon_clicked
+        self._balloon_sync = False                  # posledné upozornenie pri hodinách bolo o synchronizácii
         self._last_look = None
         self._was_on = False
         self._joined: dict[str, float] = {}         # zariadenie → kedy sme ho naposledy videli
@@ -514,6 +587,7 @@ class App:
         self.ctl.on_pair_request = self._on_pair_request
         self.ctl.on_transfer_done = lambda: self._sound("done")
         self.ctl.on_note = self._on_note
+        self.ctl.on_sync_waiting = self._on_sync_waiting
         self.ctl.on_change = self._on_change
 
     def _menu(self):
@@ -542,10 +616,7 @@ class App:
             self._was_on = on
             self._sound("connect" if on else "disconnect")
         self.tray.title = f"{core.APP_TITLE} – {st['message']}" + (f"\n{st['url']}" if st["url"] else "")
-        try:
-            self.window.evaluate_js("window.onBackendChange && window.onBackendChange()")
-        except Exception:  # noqa: BLE001 – okno ešte nemusí byť pripravené
-            pass
+        self._run_js("window.onBackendChange && window.onBackendChange()")
 
     def _sound(self, name: str):
         if self.ctl.cfg.sounds:
@@ -553,15 +624,28 @@ class App:
 
     def _on_new_network(self, name: str):
         self._sound("network")
-        self.tray.notify(f"Zatiaľ tu nezdieľam. Klikni a vyber, čo platí v sieti {name}.", "Nová sieť")
+        self._tell(f"Zatiaľ tu nezdieľam. Klikni a vyber, čo platí v sieti {name}.", "Nová sieť")
 
     def _on_pair_request(self, name: str):
         self._sound("pair")
-        self.tray.notify("Klikni a porovnaj kód na oboch zariadeniach.", f"{name} sa chce prepojiť")
+        self._tell("Klikni a porovnaj kód na oboch zariadeniach.", f"{name} sa chce prepojiť")
 
     def _on_note(self, name: str):
         self._sound("join")
-        self.tray.notify(f"Poslalo ho zariadenie {name}. Klikni a prečítaj si ho v okne.", "Nový text")   # obsah sem nepatrí
+        self._tell(f"Poslalo ho zariadenie {name}. Klikni a prečítaj si ho v okne.", "Nový text")   # obsah sem nepatrí
+
+    def _on_sync_waiting(self):
+        self._sound("pair")
+        self._tell("Klikni a pozri si, čo sa má zmeniť. Dovtedy sa nič nezmaže ani neprepíše.", "Synchronizácia čaká na teba", True)
+
+    def _tell(self, text: str, title: str, about_sync: bool = False):
+        self._balloon_sync = about_sync
+        self.tray.notify(text, title)
+
+    def _balloon_clicked(self):
+        self.show()
+        if self._balloon_sync:
+            self._run_js("window.onSyncBalloon && window.onSyncBalloon()")
 
     def _watch_devices(self):
         """Zvuk, keď príde zariadenie a keď dobehne celý prenos (nie po každom súbore)."""
@@ -596,14 +680,18 @@ class App:
     def _tell_shown(self, shown: bool):
         if not shown:
             self.api.qr_stop()
+        self._run_js(f"window.onShown && window.onShown({str(shown).lower()})")
+
+    def _run_js(self, code: str):
         try:
-            self.window.evaluate_js(f"window.onShown && window.onShown({str(shown).lower()})")
+            self.window.evaluate_js(code)
         except Exception:  # noqa: BLE001 – okno ešte nemusí byť pripravené
             pass
 
     def quit(self):
         self.quitting = True
         self.updates.stop()
+        self.commander.stop()
         self.ctl.shutdown()
         self.tray.stop()
         self.window.destroy()
@@ -641,6 +729,7 @@ class App:
         self.tray.run_detached()
         self.ctl.run_background()
         self.updates.start()
+        self.commander.start()
         if self.start_hidden:
             self.window.events.loaded += lambda: self._tell_shown(False)
         webview.start(gui="edgechromium", private_mode=False, http_port=free_port(),

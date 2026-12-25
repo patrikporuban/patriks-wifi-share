@@ -744,6 +744,15 @@ class Files(Base):
                 os.unlink(self.out / "v.bin")
         self.assertEqual(a.transfers()[-1]["errors"], [["", "offline"]])
 
+    def test_stopped_node_does_not_dial(self):
+        """Vypnuté zdieľanie platí aj smerom von."""
+        self.pair()
+        self.a.node.stop()
+        with unittest.mock.patch.object(self.a.node, "_dial", side_effect=AssertionError("pripája sa")):
+            self.code("offline", self.a.node.list, self.b.node.fp, "")
+        self.a.start()
+        self.assertTrue(self.a.node.list(self.b.node.fp, ""))
+
     def test_restart_same_port(self):
         port = self.b.node.port
         for _ in range(5):

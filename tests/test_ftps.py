@@ -94,6 +94,17 @@ class Default(Ftps):
             f.storbinary("STOR Fotky/a.bin", io.BytesIO(b"x"))
         f.quit()
 
+    def test_helper_files_are_not_listed(self):
+        """Rozrobené prenosy ani staršie verzie zo synchronizácie vo výpise nie sú."""
+        (self.folder / ".wfs-sync").mkdir(exist_ok=True)
+        (self.folder / ".wfs-0123456789abcdef.part").touch()
+        f = self.tls()
+        f.login("u", "heslo-1")
+        f.prot_p()
+        self.assertEqual([n for n, _ in f.mlsd("/Fotky") if n not in (".", "..")], ["a.bin"])
+        self.assertEqual([n.rpartition("/")[2] for n in f.nlst("/Fotky")], ["a.bin"])
+        f.quit()
+
     def test_open_data_channel_refused(self):
         f = self.tls()
         f.login("u", "heslo-1")

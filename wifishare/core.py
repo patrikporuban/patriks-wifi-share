@@ -38,9 +38,10 @@ except ImportError:
 
 try:
     import fast
+    import sync
     FAST_MISSING = None
 except Exception as e:  # noqa: BLE001 – bez rýchleho režimu appka ďalej zdieľa cez FTP
-    fast, FAST_MISSING = None, repr(e)
+    fast, sync, FAST_MISSING = None, None, repr(e)
 
 APP_NAME = "WiFiShare"
 try:      # číslo verzie dopĺňa build.ps1, zo zdrojových súborov beží vývojová verzia
@@ -334,6 +335,10 @@ class MultiRootFS(AbstractedFS):
             if real == r or real.startswith(r.rstrip("\\/") + os.sep):
                 return True
         return False
+
+    def listdir(self, path):
+        """Bez pomocných súborov rýchleho režimu a synchronizácie."""
+        return [n for n in super().listdir(path) if not n.lower().startswith(".wfs-")]
 
 
 # --------------------------------------------------------------------------- server
@@ -646,6 +651,44 @@ class ShareServer:
         return True
 
 
+# --------------------------------------------------------------------------- synchronizácia
+def sync_hidden(path: str) -> bool:
+    """Je to priečinok, do ktorého si synchronizácia na druhom zariadení odkladá staršie verzie, alebo niečo v ňom?"""
+    return bool(sync) and sync.META in str(path).lower().split("/")
+
+
+def sync_engine(node, home: Path, allowed, on_change):
+    """Synchronizácia, ktorá ide do siete, len kým `allowed()` platí. Zastavený FastNode by sa totiž na poslednú
+    známu adresu pripojil aj pri vypnutom zdieľaní alebo v cudzej sieti."""
+    class Link(sync.Link):
+        def device(self, fp):
+            d = super().device(fp)
+            return d and d | {"name": clean_name(d.get("name")), "online": bool(d.get("online")) and allowed()}
+
+        @staticmethod
+        def _ask(fn, *args):
+            if not allowed():
+                raise sync.Abort("offline")
+            return sync.Link._ask(fn, *args)
+
+        def tree(self, fp, path, alive):
+            return super().tree(fp, path, lambda: alive() and allowed())
+
+        def _move(self, t, files):
+            alive, t.alive = t.alive, lambda: alive() and allowed()
+            try:
+                return super()._move(t, files)
+            except sync.Abort as e:
+                if e.code == "stopped" and alive():
+                    raise sync.Abort("offline") from None
+                raise
+
+    class Engine(sync.SyncEngine):
+        LINK = Link
+
+    return Engine(node, home, on_change)
+
+
 # --------------------------------------------------------------------------- controller
 class Controller:
     """Drží konfiguráciu a pri zmene siete zosúladí stav servera."""
@@ -653,6 +696,7 @@ class Controller:
     POLL = 5             # poistka; zmenu siete ohlási Windows hneď
     POLL_FAST = 2        # chvíľu po zmene, kým sa pripojenie ustáli
     QR_GRACE = 1.2       # čakanie na ohlásené prepojenie po použití QR kódu
+    SYNC_AGAIN = 3600    # plán, ktorý sa počas čakania mení, sa pri hodinách neohlási častejšie
 
     def __init__(self):
         HOME.mkdir(parents=True, exist_ok=True)
@@ -665,6 +709,7 @@ class Controller:
         self.on_pair_request = lambda name: None
         self.on_transfer_done = lambda: None
         self.on_note = lambda name: None
+        self.on_sync_waiting = lambda: None
         self.notes = Notes()
         self.parcels = Parcels()
         self._qr: dict | None = None
@@ -680,7 +725,10 @@ class Controller:
         self._fast_retry = 0.0
         self._fast_error: str | None = None
         self._events: queue.Queue = queue.Queue()
+        self._sync_queued = False
+        self._sync_told: dict[str, tuple[str, float]] = {}      # pár → plán, na ktorý už upozornenie bolo, a kedy
         self.node = self._make_node()
+        self.sync = self._make_sync()
 
     # -- lifecycle
     def _make_node(self):
@@ -699,6 +747,46 @@ class Controller:
         self._fast_error = "Rýchly režim nie je k dispozícii"
         return None
 
+    def _make_sync(self):
+        if self.node and sync:
+            try:
+                return sync_engine(self.node, HOME, lambda: self.fast_running, self._sync_changed)
+            except Exception:  # noqa: BLE001
+                log.exception("Synchronizácia sa nespustila")
+        return None
+
+    def _sync_changed(self):
+        """Volá sa z vlákien synchronizácie, na ktoré čaká jej stop(). Viac zmien naraz stačí ohlásiť raz."""
+        if not self._sync_queued:
+            self._sync_queued = True
+            self._events.put(("sync", None))
+
+    def sync_list(self) -> list[dict]:
+        try:
+            return self.sync.list() if self.sync else []
+        except Exception:  # noqa: BLE001
+            log.exception("Stav synchronizácie")
+            return []
+
+    def _sync_state(self) -> list[dict]:
+        """Do okna chodí každú chvíľu, preto bez zoznamov súborov; tie si okno vypýta, keď ich ukazuje."""
+        keep = ("id", "fp", "name", "remote", "local", "state", "code", "last", "done", "total", "recent")
+        return [{k: p[k] for k in keep} | {"name": p["name"] or "Neznáme zariadenie", "files": p["counts"].get("files", 0),
+                                           "problems": p["counts"].get("problems", 0), "conflicts": len(p["conflicts"]),
+                                           "token": p["plan"]["token"] if p["plan"] else None} for p in self.sync_list()]
+
+    def _announce_sync(self) -> None:
+        """Na každý plán, ktorý čaká na potvrdenie, upozorní raz."""
+        now, tell = time.monotonic(), False
+        waiting = {p["id"]: p["plan"]["token"] for p in self.sync_list() if p["state"] == "waiting" and p["plan"]}
+        self._sync_told = {i: t for i, t in self._sync_told.items() if i in waiting}
+        for i, token in waiting.items():
+            told = self._sync_told.get(i)
+            if not told or told[0] != token and now - told[1] > self.SYNC_AGAIN:
+                self._sync_told[i], tell = (token, now), True
+        if tell:
+            self.on_sync_waiting()
+
     def _event_loop(self):
         while True:
             kind, data = self._events.get()
@@ -711,7 +799,10 @@ class Controller:
         if kind == "activity":              # pri malých súboroch ich sú stovky, okno si ich načíta samo
             activity.add(str(data.get("kind")), str(data.get("text")))
             return
-        if kind == "look":
+        if kind == "sync":
+            self._sync_queued = False
+            self._announce_sync()
+        elif kind == "look":
             self._adopt_look(data)
         elif kind == "pair_request":
             self.on_pair_request(clean_name(data.get("name")) or "Neznáme zariadenie")
@@ -750,6 +841,8 @@ class Controller:
     def run_background(self):
         threading.Thread(target=self._loop, daemon=True, name="monitor").start()
         threading.Thread(target=self._watch_addresses, daemon=True, name="netwatch").start()
+        if self.sync:
+            self.sync.start()
 
     def _watch_addresses(self):
         while not self._stop.is_set():
@@ -761,6 +854,11 @@ class Controller:
     def shutdown(self):
         self._stop.set()
         self._wake.set()
+        if self.sync:
+            try:
+                self.sync.stop()
+            except Exception:  # noqa: BLE001
+                log.exception("Zastavenie synchronizácie")
         with self._lock:
             self._stop_fast()
         self.srv.stop("Aplikácia ukončená")
@@ -863,6 +961,7 @@ class Controller:
             return
         sig = (net.name, net.ip, net.subnet, self.cfg.fast_port, self.cfg.discover)
         key = [(s.path, s.name, s.mode, s.enabled) for s in shares]
+        started = False
         try:
             if force or sig != self._fast_sig or not self.node.running and time.time() > self._fast_retry:
                 before, self._fast_error = self._fast_error, None
@@ -871,12 +970,16 @@ class Controller:
                 self._fast_error = self.node.error
                 if self._fast_error and self._fast_error != before:
                     activity.add("blocked", f"Rýchly režim: {self._fast_error}")
+                started = self.node.running
             elif key != self._fast_shares:
                 self.node.set_shares(shares)
         except Exception as e:  # noqa: BLE001 – FTP musí fungovať, aj keď rýchly režim zlyhá
             log.exception("Rýchly režim")
             self._fast_error = f"Rýchly režim sa nedá spustiť: {e}"
         self._fast_sig, self._fast_shares = sig, key
+        if started and self.sync:               # sieť je späť, nečaká sa na ďalší pokus
+            for p in self.sync_list():
+                self.sync.sync_now(p["id"])
 
     def _stop_fast(self):
         if self.node and self._fast_sig:
@@ -1065,6 +1168,7 @@ class Controller:
                      "address": f"{tnet.ip}:{cfg.fast_port}" if tnet and self.fast_running else None,
                      "qr": self.fast_running and hasattr(self.node, "qr_start")},
             "qr": self._qr_state(), "notes": self.notes.brief(), "parcel": self.parcels.brief(self.parcels.offered),
+            "sync": self._sync_state(), "can_sync": bool(self.sync),
             "last_folder": cfg.last_folder, "send_to": cfg.send_to_on, "update_notice": cfg.update_notice,
             "update": cfg.update_latest if cfg.update_notice and update.newer(cfg.update_latest, VERSION) else None,
             "discover": cfg.discover, "ftp": cfg.ftp, "ftp_plain": cfg.ftp_plain, "ftp_error": self.srv.error if cfg.ftp else None,

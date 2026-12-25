@@ -1,0 +1,5 @@
+[plugininstall]
+description=Patrik's WiFi Share: files on your paired devices
+type=wfx
+file=WiFiShare.wfx
+defaultdir=WiFiShare

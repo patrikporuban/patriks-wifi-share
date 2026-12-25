@@ -20,7 +20,7 @@ class ShareService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         when (i?.action) {
-            "stop" -> { Core.setArmed(false); Core.act { n -> n.transfers().forEach { n.cancel(it.id) } } }
+            "stop" -> { Core.setArmed(false); Core.act { n -> n.transfers().forEach { n.cancel(it.id) } }; if (Core.ui.backup.manual) Backups.stop() }
             "allow" -> { cancelAsk(this); Core.allowHere(true, i.getLongExtra("net", 0)) }
             "deny" -> { cancelAsk(this); Core.allowHere(false, i.getLongExtra("net", 0)) }
         }
@@ -45,6 +45,7 @@ class ShareService : Service() {
         private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).apply {
             createNotificationChannel(NotificationChannel("share", "Zdieľanie", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
             createNotificationChannel(NotificationChannel("text", "Prijaté texty", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+            createNotificationChannel(NotificationChannel("backup", "Zálohovanie fotiek", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
             createNotificationChannel(NotificationChannel("ask", "Otázky", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
         }
 
@@ -69,12 +70,13 @@ class ShareService : Service() {
                 Status.OFFLINE -> "Čakám na Wi-Fi"
                 Status.NEW, Status.DENIED -> "Tu nezdieľam"
                 Status.ERROR -> "Zdieľanie sa nedá spustiť"
-                else -> "Prenášam súbory"
+                else -> if (t.isEmpty() && u.backup.manual) "Zálohujem fotky" else "Prenášam súbory"
             }
             val busy = u.devices.firstOrNull { it.active }
             val text = when {
                 busy != null -> "${busy.name}: ${busy.sub}"
                 t.isNotEmpty() -> t[0].name
+                u.backup.manual -> (if (u.armed) "Zálohujem fotky, " else "") + "${u.backup.at} z ${u.backup.total}"
                 u.status == Status.ON -> u.devices.filter { it.online }.joinToString { it.name }.ifEmpty { "Zatiaľ nikto" }
                 else -> ""
             }
@@ -92,7 +94,7 @@ class ShareService : Service() {
 
         fun update(c: Context, u: Ui) {
             val s = service ?: return
-            val work = u.transfers.any { it.state == TState.RUNNING }
+            val work = u.backup.manual || u.transfers.any { it.state == TState.RUNNING }
             if (!u.armed && !work) {
                 if (System.currentTimeMillis() - startedAt < 1500) return        // prenos sa ešte len rozbieha
                 running = false; service = null; shown = ""
@@ -129,5 +131,12 @@ class ShareService : Service() {
                 .setContentText("Otvor $APP a uvidíš ho").setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
         }
         fun cancelNote(c: Context) = manager(c).cancel(4)
+
+        /** Záloha stojí a bez zásahu sa nepohne. */
+        fun tellBackup(c: Context, text: String) {
+            manager(c).notify(5, Notification.Builder(c, "backup").setSmallIcon(R.drawable.ic_note).setContentTitle("Zálohovanie fotiek").setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
+        }
+        fun cancelBackup(c: Context) = manager(c).cancel(5)
     }
 }
