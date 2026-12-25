@@ -100,7 +100,7 @@ Download `Patriks-WiFi-Share-…-total-commander.zip` from the [releases](../../
 
 You will find your devices in Total Commander's **Network** under **Patrik's WiFi Share**. Each one contains the folders it shares, and the usual keys such as F5 for copying work there, as do photo previews.
 
-![A phone and a computer in Total Commander](docs/img/total-commander.png)
+![A phone and a computer in Total Commander](docs/img/en/total-commander.png)
 
 To have a device at the top like a drive, select it, press **Alt+Enter**, then right-click an empty spot in the top button bar and choose **Paste**.
 
