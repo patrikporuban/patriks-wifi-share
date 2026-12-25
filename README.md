@@ -2,9 +2,9 @@
 
 Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cloudu, bez účtu a bez káblov: súbory idú priamo z jedného zariadenia na druhé.
 
-[![Ukážka appky, kliknutím otvoríš video s hudbou](docs/video/ukazka.webp)](docs/video/patriks-wifi-share.mp4)
+[![Ukážka appky, kliknutím stiahneš video s hudbou](docs/video/ukazka.webp)](../../raw/main/docs/video/patriks-wifi-share.mp4)
 
-[Pozri si celé video s hudbou](docs/video/patriks-wifi-share.mp4) (49 sekúnd). Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) od penguinmusic z Pixabay.
+[Stiahni si celé video s hudbou](../../raw/main/docs/video/patriks-wifi-share.mp4) (49 sekúnd, 9 MB). Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) od penguinmusic z Pixabay.
 
 ![Hlavné okno s práve prebiehajúcim prenosom](docs/img/hlavne-okno.png)
 
