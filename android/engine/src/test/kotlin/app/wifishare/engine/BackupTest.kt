@@ -167,9 +167,20 @@ class BackupTest {
         b.send(listOf(a), Log())
         pc.setShares(listOf(Share("f", "Fotky", Mode.READ, FileFs(disk)))); assertEquals("readonly", code { b.send(listOf(item("b.jpg", bytes(5))), Log()) })
         pc.setShares(emptyList()); assertEquals("folder", code { b.send(listOf(a), Log()) })
-        pc.stop(); assertTrue(code { b.send(listOf(a), Log()) } in setOf("closed", "offline"))
+        pc.stop(); code { b.send(listOf(a), Log()) }.let { assertTrue(it, it in setOf("closed", "offline")) }
         assertEquals("offline", code { b.send(listOf(a), Log()) })
         phone.forget(pc.fp); assertEquals("cancelled", code { b.send(listOf(a), Log()) })
+    }
+
+    /** Po vypnutí zdieľania sa už neobslúži ani spojenie, ktoré prišlo v tej istej chvíli. */
+    @Test fun nothingIsServedAfterStop() {
+        val ends = ArrayList<String>()
+        repeat(40) {
+            serve(Mode.FULL)
+            pc.stop()
+            ends.add(code { phone.list(pc.fp, "") })
+        }
+        assertEquals(setOf("offline"), ends.toSet())
     }
 
     @Test fun otherDeviceAndOtherNetwork() {

@@ -82,6 +82,8 @@ class Server(private val node: Node, private val ip: InetAddress, private val pr
             if (!sameNet(ip, prefix, s.inetAddress) || peers.size >= 32 || peers.count { it.c.addr == here } >= 8) { shut(s); continue }
             val p = Peer(c)
             peers.add(p)
+            // Na Linuxe môže accept vrátiť ešte jedno spojenie po zavretí. stop() ho v zozname už nemusel vidieť.
+            if (!alive) { peers.remove(p); shut(s); return }
             node.run {
                 try { serve(p) } catch (_: IOException) {} catch (_: RuntimeException) {}
                 finally { c.close(); peers.remove(p) }
