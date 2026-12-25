@@ -528,6 +528,7 @@ object Core {
             }
             Device(p.fp, p.fp, p.name, p.kind, c != null || near != null || t != null || node.recent(p.fp), sub, c?.share, c?.active == true || t != null, t?.up?.not() ?: (c?.up == true), percent, near?.addr ?: p.addr, near?.port ?: p.port)
         }
+        Backups.seen { fp -> clients[fp] != null || node.found(fp) != null }
         val known = node.paired().map { it.fp.take(16) }.toSet()
         val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, "Ťuknutím prepojíš", null, false, false, null, it.addr, it.port) }
         ui = Ui(status, armed, net != null, net?.name, serving?.let { it.ip.hostAddress + (node.port?.takeIf { p -> p != 2122 }?.let { p -> ":$p" } ?: "") }, folders.toList(),

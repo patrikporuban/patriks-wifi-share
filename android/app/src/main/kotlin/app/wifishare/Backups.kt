@@ -20,6 +20,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import android.system.Os
@@ -203,6 +204,15 @@ object Backups {
     /** Pripojila sa iná Wi-Fi. Hneď po štarte procesu to nič neznamená. */
     fun arrived() { if (set.on && run == null && System.currentTimeMillis() - born > 10_000 && set.reason.isNotEmpty() && set.reason !in HELD && set.reason != "user" && set.reason != "some") plan(0) }
 
+    private var tried = Long.MIN_VALUE / 2
+
+    /** Obnovuje sa zoznam zariadení, [here] sú tie, ktoré je práve vidieť. */
+    fun seen(here: (String) -> Boolean) {
+        if (!set.on || run != null || !back(set.reason, set.fails, SystemClock.elapsedRealtime() - tried) || !here(set.fp)) return
+        tried = SystemClock.elapsedRealtime()
+        plan(0)
+    }
+
     fun view(): BackupView {
         val r = run
         val s = set
@@ -308,6 +318,7 @@ object Backups {
 
     private fun end(r: Run, why: String) {
         run = null
+        tried = SystemClock.elapsedRealtime()
         r.job?.let { (s, p) -> s.jobFinished(p, false) }
         if (r.saved > 0) Core.tell("down", "Zálohované do počítača: ${r.saved}")
         val more = next
@@ -337,7 +348,7 @@ object Backups {
         try { val o = f.startWrite(); try { o.write(l.bytes()); f.finishWrite(o) } catch (_: IOException) { f.failWrite(o) } } catch (_: IOException) {}
     }
 
-    private fun albums(s: BackupSet) = if (Media.access(app, s.videos) == Access.SOME) null else s.albums
+    private fun albums(s: BackupSet) = if (Media.access(app, s.videos) == Access.SOME) null else spellings(s.albums, Media.albums(app))
 
     private fun count(then: (Int) -> Unit) {
         val s = set

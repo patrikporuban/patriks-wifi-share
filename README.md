@@ -73,7 +73,9 @@ Pri prepojenom zariadení klikni na **Poslať text**. Na druhej strane sa ukáž
 2. V telefóne otvor **Nastavenia** a zapni **Zálohovať fotky**.
 3. Vyber počítač, priečinok a albumy a povoľ prístup k fotkám.
 
-Nové fotky, prípadne aj videá, sa potom kopírujú samy, keď je telefón v rovnakej Wi-Fi ako počítač a zdieľanie je zapnuté. Cez mobilné dáta nikdy. V počítači sa rozdelia podľa mesiacov. Nič sa nemaže ani neprepisuje, ani v telefóne, ani v počítači. Ak fotku zmažeš v telefóne, kópia v počítači ostane.
+Nové fotky, prípadne aj videá, sa potom kopírujú samy, keď je telefón v rovnakej Wi-Fi ako počítač a zdieľanie je zapnuté. Cez mobilné dáta nikdy. V počítači sa rozdelia podľa mesiacov. Nič sa nemaže ani neprepisuje, ani v telefóne, ani v počítači. Ak fotku zmažeš v telefóne, kópia v počítači ostane. Keď sa spojenie preruší, záloha pokračuje sama od miesta, kde skončila.
+
+<p align="center"><img src="docs/img/android-zaloha.png" width="30%" alt="Nastavenie zálohovania fotiek v telefóne"></p>
 
 ### Synchronizácia medzi počítačmi
 

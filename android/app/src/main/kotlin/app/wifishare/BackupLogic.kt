@@ -41,8 +41,16 @@ const val CAMERA = "DCIM/Camera/"
 
 /** Fotoaparát je v zozname vždy a prvý, aj keď je zatiaľ prázdny, potom najväčšie. Vybrané z neho nezmiznú. */
 fun albums(found: Collection<Album>, videos: Boolean, chosen: Set<String> = emptySet()): List<Album> {
-    val all = found.associateBy { it.path }
-    return (listOf(CAMERA) + chosen + all.values.filter { it.count(videos) > 0 }.sortedWith(compareByDescending<Album> { it.count(videos) }.thenBy { it.path }).map { it.path }).distinct().map { all[it] ?: Album(it, 0, 0) }
+    // Úložisko veľkosť písmen nerozlišuje, knižnica áno: ten istý priečinok v nej môže byť zapísaný dvoma spôsobmi.
+    val all = found.groupBy { it.path.lowercase() }.mapValues { (_, same) -> Album(same.maxBy { it.photos + it.videos }.path, same.sumOf { it.photos }, same.sumOf { it.videos }) }
+    return (listOf(CAMERA) + chosen + all.values.filter { it.count(videos) > 0 }.sortedWith(compareByDescending<Album> { it.count(videos) }.thenBy { it.path }).map { it.path })
+        .distinctBy { it.lowercase() }.map { p -> all[p.lowercase()]?.copy(path = p) ?: Album(p, 0, 0) }
+}
+
+/** Všetky zápisy vybraných priečinkov, ktoré knižnica pozná. */
+fun spellings(chosen: Set<String>, found: Collection<Album>): Set<String> {
+    val want = chosen.map { it.lowercase() }.toSet()
+    return chosen + found.map { it.path }.filter { it.lowercase() in want }
 }
 
 /** Názov albumu; pri rovnakých názvoch pomôže celá cesta. */
@@ -127,6 +135,12 @@ fun again(reason: String, fails: Int, soon: Boolean): Long? = when (reason) {
     "user" -> 120 * MINUTE
     else -> minOf(120 * MINUTE, 15 * MINUTE shl fails.coerceIn(0, 4))
 }
+
+/** Prerušilo sa len spojenie, treba počkať na počítač. */
+private val LOST = setOf("offline", "wifi", "closed", "timeout", "busy", "io", "cancelled")
+
+/** Počítač je znova vidieť: smie sa skúsiť skôr než podľa [again]? [since] = koľko prešlo od posledného pokusu. */
+fun back(reason: String, fails: Int, since: Long): Boolean = reason in LOST && since >= if (fails <= 1) 10_000 else MINUTE shl (fails - 2).coerceAtMost(4)
 
 /** Prečo záloha čaká. Null, ak netreba povedať nič. */
 fun backupWhy(reason: String): String? = when (reason) {

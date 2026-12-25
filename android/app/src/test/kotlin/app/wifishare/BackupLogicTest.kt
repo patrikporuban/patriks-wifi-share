@@ -29,6 +29,24 @@ class BackupLogicTest {
         assertEquals(listOf(CAMERA, "Stary/"), albums(emptyList(), false, setOf("Stary/")).map { it.path })
     }
 
+    /** Ten istý priečinok zapísaný dvoma spôsobmi je v zozname raz a zálohuje sa celý. */
+    @Test fun oneFolderTwoSpellings() {
+        val found = listOf(Album("android/media/WhatsApp Images/", 1, 0), Album("Android/media/WhatsApp Images/", 175, 2), Album("dcim/camera/", 3, 0), Album(CAMERA, 10, 0))
+        val list = albums(found, false)
+        assertEquals(listOf(Album(CAMERA, 13, 0), Album("Android/media/WhatsApp Images/", 176, 2)), list)
+        assertEquals("WhatsApp Images", albumName(list[1].path, list))
+        assertEquals("android/media/WhatsApp Images/", albums(found, false, setOf("android/media/WhatsApp Images/"))[1].path)   // vybraný zápis ostáva
+        assertEquals(setOf("Android/media/WhatsApp Images/", "android/media/WhatsApp Images/"), spellings(setOf("Android/media/WhatsApp Images/"), found))
+        assertEquals(setOf("Stary/"), spellings(setOf("Stary/"), found))
+    }
+
+    @Test fun computerIsBack() {
+        for (r in HELD + listOf("", "user", "some", "system", "charging", "nospace", "mismatch")) assertFalse(r, back(r, 1, DAY))
+        assertFalse(back("offline", 1, 9_999)); assertTrue(back("offline", 1, 10_000)); assertTrue(back("closed", 0, 10_000))
+        assertFalse(back("offline", 2, 59_000)); assertTrue(back("offline", 2, 60_000))
+        assertFalse(back("offline", 40, 15 * 60_000L)); assertTrue(back("offline", 40, 16 * 60_000L))
+    }
+
     @Test fun albumNames() {
         val all = listOf(Album(CAMERA, 1, 0), Album("Pictures/Viber/", 1, 0), Album("DCIM/viber/", 1, 0), Album("Pictures/X/", 1, 0), Album("/", 1, 0))
         assertEquals(listOf("Fotoaparát", "Pictures / Viber", "DCIM / viber", "X", "Úložisko telefónu"), all.map { albumName(it.path, all) })
