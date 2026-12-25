@@ -82,7 +82,7 @@ Click **Send text** on a paired device. A card appears on the other side, where 
 
 New photos, and videos if you want, are then copied by themselves whenever the phone is on the same Wi-Fi as the computer and sharing is on. Never over mobile data. On the computer they are sorted by month. Nothing is deleted or overwritten, on the phone or on the computer. If you delete a photo on the phone, the copy on the computer stays. If the connection drops, the backup continues by itself from where it stopped.
 
-<p align="center"><img src="docs/img/android-zaloha.png" width="30%" alt="Photo backup settings on the phone"></p>
+<p align="center"><img src="docs/img/en/android-backup.png" width="30%" alt="Photo backup settings on the phone"></p>
 
 ### Syncing between computers
 
@@ -133,10 +133,10 @@ File Explorer in Windows does not support encrypted FTP. If you need it, turn on
 ## Android phone
 
 <p>
-  <img src="docs/img/android-hlavna.png" width="24%" alt="Main screen with two transfers">
-  <img src="docs/img/android-kod.png" width="24%" alt="Comparing the code">
-  <img src="docs/img/android-priecinok.png" width="24%" alt="Choosing files on the computer">
-  <img src="docs/img/android-laguna.png" width="24%" alt="The Lagoon theme">
+  <img src="docs/img/en/android-main.png" width="24%" alt="Main screen with two transfers">
+  <img src="docs/img/en/android-code.png" width="24%" alt="Comparing the code">
+  <img src="docs/img/en/android-files.png" width="24%" alt="Choosing files on the computer">
+  <img src="docs/img/en/android-lagoon.png" width="24%" alt="The Lagoon theme">
 </p>
 
 It works the same way as on Windows. You can also send files, texts and links to the computer from another app with **Share**. Received files are saved in **Download / WiFi Share**.
