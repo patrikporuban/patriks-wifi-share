@@ -1,6 +1,6 @@
 # Patrik's WiFi Share
 
-[English](README.en.md) | **Slovensky**
+[English](README.md) | **Slovensky**
 
 Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cloudu, bez účtu a bez káblov: súbory idú priamo z jedného zariadenia na druhé.
 

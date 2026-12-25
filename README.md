@@ -1,6 +1,6 @@
 # Patrik's WiFi Share
 
-**English** | [Slovensky](README.md)
+**English** | [Slovensky](README_sk.md)
 
 Share folders between computers and your phone on the same Wi-Fi. No cloud, no account and no cables: files go straight from one device to the other.
 
