@@ -1,6 +1,7 @@
 """Zostavený plugin pre Total Commander, volaný presne tak, ako ho volá Total Commander.
 Najprv: totalcmd/build.ps1. Spustenie: python tests/test_wfx.py [cesta k WiFiShare.wfx64]"""
 import ctypes
+import json
 import os
 import subprocess
 import sys
@@ -105,8 +106,11 @@ class Plugin(tc.Rig):
     def test_button(self):
         """Alt+Enter na zariadení pripraví tlačidlo pre hornú lištu."""
         self.dir("\\")
-        self.assertEqual(dll.FsExecuteFileW(None, "\\Druhý", "properties"), 0)
-        self.assertIn("Prilepiť", self.boxes[0][2])
+        for language, word in (("sk", "Prilepiť"), ("cs", "Vložit"), ("en", "Paste")):
+            (self.tmp / "config.json").write_text(json.dumps({"language": language}), "utf-8")
+            with mock.patch.dict(os.environ, WIFISHARE_HOME=str(self.tmp)):
+                self.assertEqual(dll.FsExecuteFileW(None, "\\Druhý", "properties"), 0)
+            self.assertIn(word, self.boxes[-1][2])
         u, k = ctypes.windll.user32, ctypes.windll.kernel32
         u.GetClipboardData.restype = k.GlobalLock.restype = ctypes.c_void_p
         self.assertTrue(u.OpenClipboard(None))
