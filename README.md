@@ -1,14 +1,10 @@
-
-
-https://github.com/user-attachments/assets/70c76260-4dbe-458c-b1a7-32f350b279cc
-
 # Patrik's WiFi Share
 
 Zdieľanie priečinkov medzi počítačmi a telefónom v tej istej Wi-Fi. Bez cloudu, bez účtu a bez káblov: súbory idú priamo z jedného zariadenia na druhé.
 
-[![Ukážka appky, kliknutím stiahneš video s hudbou](docs/video/ukazka.webp)](../../raw/main/docs/video/patriks-wifi-share.mp4)
+https://github.com/user-attachments/assets/70c76260-4dbe-458c-b1a7-32f350b279cc
 
-[Stiahni si celé video s hudbou](../../raw/main/docs/video/patriks-wifi-share.mp4) (49 sekúnd, 9 MB). Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) od penguinmusic z Pixabay.
+Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) od penguinmusic z Pixabay.
 
 ![Hlavné okno s práve prebiehajúcim prenosom](docs/img/hlavne-okno.png)
 
