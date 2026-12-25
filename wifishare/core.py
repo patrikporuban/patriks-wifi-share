@@ -28,6 +28,7 @@ from pyftpdlib.handlers import FTPHandler
 from pyftpdlib.servers import ThreadedFTPServer
 
 import update
+import lang
 from lang import tr
 from networks import Network, current_networks
 
@@ -87,7 +88,7 @@ class Share:
 class Config:
     enabled: bool = False                 # hlavný vypínač
     autostart: bool = False
-    language: str = "sk"                  # sk, en, cs. Číta ho aj plugin, preto je hneď na začiatku.
+    language: str = field(default_factory=lambda: lang.DEFAULT)   # en, sk, cs. Číta ho aj plugin, preto je hneď na začiatku.
     port: int = 2121
     passive_from: int = 60000
     passive_to: int = 60050

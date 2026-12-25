@@ -157,8 +157,9 @@ class Lang(unittest.TestCase):
         self.assertEqual(used ^ set(lang.TEXTS), set())
 
     def test_program_speaks(self):
-        self.assertEqual((lang.code, core.Config().language), ("sk", "sk"))       # predvolená je slovenčina
-        self.addCleanup(lang.use, "sk")
+        self.assertEqual((lang.code, core.Config().language), ("en", "en"))       # predvolená je angličtina
+        self.addCleanup(lang.use, lang.DEFAULT)
+        lang.use("sk")
         self.assertEqual([lang.files(n) for n in (0, 1, 3, 5)], ["0 súborov", "1 súbor", "3 súbory", "5 súborov"])
         self.assertEqual(lang.use("en"), "en")
         self.assertEqual(lang.tr("{0} sa pripojil", "{1} {x}"), "{1} {x} connected")
@@ -166,7 +167,7 @@ class Lang(unittest.TestCase):
         lang.use("cs")
         self.assertEqual([lang.files(n) for n in (0, 1, 3, 5)], ["0 souborů", "1 soubor", "3 soubory", "5 souborů"])
         for bad in ("", None, "de", 5):
-            self.assertEqual(lang.use(bad), "sk")
+            self.assertEqual(lang.use(bad), "en")
 
     def test_phone(self):
         src = (KT / "Lang.kt").read_text("utf-8")
@@ -192,6 +193,22 @@ class Lang(unittest.TestCase):
                 elif SK.search(t) and not re.match(r"fun files\(", line):
                     missing.append((f.name, t))
         self.assertEqual(missing, [])
+
+    def test_phone_scene(self):
+        """3D scénu má telefón z Windows, slová jej však posiela appka. Musia tam byť všetky a v rovnakom poradí."""
+        html = (ROOT / "android/app/src/main/assets/space.html").read_text("utf-8")
+        words = json.loads(re.search(r"const WORDS = (\[.*?\]);", html)[1])
+        sent = re.search(r'"words" to listOf\((.*?)\n        "status"', (KT / "Space3D.kt").read_text("utf-8"), re.S)[1]
+        self.assertEqual(re.findall(r'\btr\("([^"]+)"', sent), words)
+        used = set()
+        js = (UI / "space.js").read_text("utf-8")
+        for kind, i, j, v in js_lex(js):
+            if kind == "tpl" and js[i - 1] == "T":
+                used |= set(pieces(v))
+            elif kind != "tpl" and js[i - 2:i] == "_(":
+                used.add(v)
+        self.assertGreater(len(used), 3)
+        self.assertEqual(used - set(words), set())
 
 
 if __name__ == "__main__":

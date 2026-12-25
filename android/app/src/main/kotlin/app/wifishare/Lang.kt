@@ -5,7 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** Jazyk appky. Predvolená je slovenčina, iný sa vyberá v Nastaveniach. Obrazovky ho čítajú cez tr(), po zmene sa preto samy prekreslia. */
-var lang by mutableStateOf("sk")
+const val DEFAULT_LANG = "en"
+var lang by mutableStateOf(DEFAULT_LANG)
 val LANGS = linkedMapOf("sk" to "Slovenčina", "en" to "English", "cs" to "Čeština")
 const val INBOX = "Prijaté"
 
@@ -21,6 +22,9 @@ fun moving(n: Int) = "$n " + when (lang) { "en" -> if (n == 1) "transfer" else "
 /** Anglický a český preklad. */
 val TEXTS = mapOf(
     "Otvoriť {0}" to arrayOf("Open {0}", "Otevřít {0}"),
+    "Priečinok sa nenašiel" to arrayOf("Folder not found", "Složka se nenašla"),
+    "Prepojiť" to arrayOf("Pair", "Propojit"),
+    "Prepája sa" to arrayOf("Pairing", "Propojuje se"),
     "Nová sieť" to arrayOf("New network", "Nová síť"),
     "{0} sa chce prepojiť" to arrayOf("{0} wants to pair", "{0} se chce propojit"),
     "Zariadenie" to arrayOf("Device", "Zařízení"),

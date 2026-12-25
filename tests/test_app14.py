@@ -26,6 +26,9 @@ SRC = Path(__file__).resolve().parents[1] / "wifishare"
 sys.path.insert(0, str(SRC))
 import app  # noqa: E402
 import core  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 import update  # noqa: E402
 
 logging.getLogger().addHandler(logging.NullHandler())

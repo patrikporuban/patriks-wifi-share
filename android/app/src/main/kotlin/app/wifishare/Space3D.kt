@@ -39,7 +39,7 @@ fun Space3D(ui: Ui, run: Boolean, modifier: Modifier, tap: (String, String) -> U
     if (web == null) { LaunchedEffect(Unit) { latest("broken", "") }; return }
     val zoom = (LocalConfiguration.current.fontScale * 100).toInt()
     SideEffect { if (web.settings.textZoom != zoom) web.settings.textZoom = zoom }
-    val state = remember(ui.status, ui.armed, ui.folders, ui.devices, ui.pairing, t) { String(Json.bytes(scene(ui, t)), Charsets.UTF_8) }
+    val state = remember(ui.status, ui.armed, ui.folders, ui.devices, ui.pairing, t, lang) { String(Json.bytes(scene(ui, t)), Charsets.UTF_8) }
     LaunchedEffect(ready, run) { if (ready) web.evaluateJavascript("run($run)", null) }
     LaunchedEffect(ready, state) { if (ready) web.evaluateJavascript("put($state)", null) }
     AndroidView({ web }, modifier, onRelease = { it.destroy() })
@@ -50,6 +50,9 @@ private fun scene(ui: Ui, t: Theme): Map<String, Any?> {
     val (mine, others) = ui.devices.partition { it.fp != null }
     val rows = mine.map { mapOf("key" to it.key, "name" to it.name, "online" to it.online, "fast" to true, "active" to it.active, "direction" to if (it.up) "up" else "down", "percent" to it.percent, "share" to it.share, "sub" to it.sub) }
     return mapOf(
+        // v rovnakom poradí ako WORDS v space.html
+        "words" to listOf(tr("Zdieľanie"), tr("Iba čítať"), tr("Čítať a nahrávať nové"), tr("Čítať, nahrávať aj mazať"), tr("Vypnutý"), tr("Priečinok sa nenašiel"),
+            tr("Prepojiť"), tr("Prepojiť so zariadením {0}", "{0}"), tr("Prepája sa")),
         "status" to if (ui.status == Status.ON) "on" else "off", "enabled" to ui.armed, "reach" to true, "wide" to 1.3, "calm" to !motion(),
         "look" to mapOf("read" to hex(t.read), "write" to hex(t.write), "bg" to hex(t.bg), "part" to hex(t.part), "plate" to hex(t.plate), "link" to hex(t.link)),
         "shares" to ui.folders.map { mapOf("path" to it.id, "name" to it.name, "mode" to it.mode.id, "enabled" to it.on, "exists" to true) },

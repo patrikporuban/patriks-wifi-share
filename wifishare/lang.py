@@ -1,12 +1,13 @@
 """Jazyky textov, ktoré píše program: ponuka pri hodinách, upozornenia, aktivita, chyby a odpovede pluginu.
 
-Kľúčom je slovenský text, hodnotou anglický a český. Texty okna sú v ui/lang.js. Predvolená je slovenčina, iný jazyk si
+Kľúčom je slovenský text, hodnotou anglický a český. Texty okna sú v ui/lang.js. Predvolená je angličtina, iný jazyk si
 používateľ vyberie v Nastaveniach.
 """
 from __future__ import annotations
 
 LANGS = ("sk", "en", "cs")
-code = "sk"
+DEFAULT = "en"
+code = DEFAULT
 
 TEXTS = {
     # ponuka pri hodinách a upozornenia
@@ -78,7 +79,7 @@ FILES = {"sk": ("súbor", "súbory", "súborov"), "en": ("file", "files", "files
 
 def use(wanted: str | None) -> str:
     global code
-    code = wanted if wanted in LANGS else "sk"
+    code = wanted if wanted in LANGS else DEFAULT
     return code
 
 

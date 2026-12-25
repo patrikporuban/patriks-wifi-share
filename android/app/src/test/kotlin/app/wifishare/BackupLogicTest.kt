@@ -2,6 +2,8 @@ package app.wifishare
 
 import app.wifishare.engine.Json
 import java.time.ZoneId
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackupLogicTest {
+    @Before fun slovak() { lang = "sk" }           // test číta slovenské texty
+    @After fun back() { lang = DEFAULT_LANG }
+
     private val zone = ZoneId.of("Europe/Bratislava")
     private val now = 1_798_000_000_000                             // december 2026
 

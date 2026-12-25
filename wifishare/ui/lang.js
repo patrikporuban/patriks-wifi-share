@@ -392,7 +392,7 @@ const TEXTS = {
   "{0} už nezdieľaš, súbory ostali v počítači": ["You no longer share {0}, the files stayed on the computer", "{0} už nesdílíš, soubory zůstaly v počítači"],
   "Uložené": ["Saved", "Uloženo"]
 };
-const LANG = ((l) => (["sk", "en", "cs"].includes(l) ? l : "sk"))(new URLSearchParams(location.search).get("lang"));
+const LANG = ((l) => (["sk", "en", "cs"].includes(l) ? l : "en"))(new URLSearchParams(location.search).get("lang"));
 const LOC = { sk: "sk", en: "en-GB", cs: "cs" }[LANG];
 const PLURALS = {
   files: { sk: ["súbor", "súbory", "súborov"], en: ["file", "files", "files"], cs: ["soubor", "soubory", "souborů"] },

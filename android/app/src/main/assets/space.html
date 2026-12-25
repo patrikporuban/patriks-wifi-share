@@ -19,7 +19,13 @@
   // To, čo si scéna berie zo svojej stránky. Vo Windows je to index.html.
   let shown = false, now = null;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), percent = (m) => m.percent, doing = (d) => d.sub;
-  const MODES = { read: ["Iba čítať"], upload: ["Čítať a nahrávať nové"], full: ["Čítať, nahrávať aj mazať"] };
+  // Preklady posiela appka so stavom, v rovnakom poradí ako tu. Bez nich je všetko po slovensky.
+  const WORDS = ["Zdieľanie", "Iba čítať", "Čítať a nahrávať nové", "Čítať, nahrávať aj mazať", "Vypnutý", "Priečinok sa nenašiel", "Prepojiť", "Prepojiť so zariadením {0}", "Prepája sa"];
+  let words = WORDS;
+  const _ = (s) => words[WORDS.indexOf(s)] ?? s;
+  // Prekladá len vlastné texty medzi značkami, vložené hodnoty nechá tak.
+  const T = (p, ...v) => p.map((x, i) => (i ? `{${i - 1}}` : "") + x).join("").replace(/(^|>)([^<>]+)/g, (m, a, b) => a + _(b)).replace(/\{(\d)\}/g, (m, i) => v[i]);
+  const MODES = { get read() { return [_("Iba čítať")]; }, get upload() { return [_("Čítať a nahrávať nové")]; }, get full() { return [_("Čítať, nahrávať aj mazať")]; } };
 </script>
 <script nonce="{{nonce}}">{{space}}</script>
 <script nonce="{{nonce}}">
@@ -27,6 +33,7 @@
   // Volá ich appka cez evaluateJavascript.
   function put(s) {
     now = s; const css = document.documentElement.style; css.setProperty("--bg", s.look.bg); css.setProperty("--link", s.look.link);
+    words = s.words ?? WORDS; document.getElementById("gate").setAttribute("aria-label", _("Zdieľanie"));
     document.getElementById("gate").setAttribute("aria-checked", !!s.enabled);
     Space.still.force = s.calm; if (!Space.on && !Space.show(true)) return tell("broken");
     Space.sync(s, s.rows, s.look);

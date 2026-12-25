@@ -12,8 +12,6 @@ Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 
 **[Download the latest version for Windows and Android](../../releases/latest)**
 
-> The app starts in Slovak. To switch it to English, click **Nastavenia** in the bottom right and choose **English** under **Jazyk**. On the phone it is in the same place.
-
 ## Features
 
 - **Fast encrypted mode** between devices that have the app. An interrupted transfer continues where it stopped.
@@ -28,7 +26,7 @@ Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 - **Separate rules for each network.** On a new network the app asks first and shares nothing until you answer.
 - **Permissions for each folder:** read only, read and upload new files, or everything.
 - **Encrypted FTP** (FTPS) for devices without the app.
-- **Slovak, English and Czech**, chosen separately on each device.
+- **English, Slovak and Czech**, chosen separately on each device.
 - **3D view** of your setup with animated cables and transfers, on Windows and on the phone.
 - Six colour themes, animated backgrounds and sounds. The look can be matched across all paired devices.
 
@@ -125,7 +123,7 @@ File Explorer in Windows does not support encrypted FTP. If you need it, turn on
 | Setting | Default | What it does |
 |---|---|---|
 | Start with Windows | off | The app waits next to the clock after you sign in. |
-| Language | Slovak | Slovenčina, English or Čeština. |
+| Language | English | English, Slovenčina or Čeština. |
 | Network discovery | on | Devices are found through mDNS. When off, you are not visible on the network and addresses are entered by hand. |
 | Send to in File Explorer | on | Adds the app to the **Send to** menu. |
 | New version notice | on | Asks GitHub for the latest version number once a day. Downloads and installs nothing. |

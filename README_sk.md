@@ -12,6 +12,8 @@ Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 
 **[Stiahnuť najnovšiu verziu pre Windows a Android](../../releases/latest)**
 
+> Appka sa po prvom spustení otvorí v angličtine. Slovenčinu zapneš cez **Settings** vpravo dole, v časti **Language**. V telefóne je to na rovnakom mieste.
+
 ## Čo vie
 
 - **Rýchly šifrovaný režim** medzi zariadeniami s appkou. Prerušený prenos pokračuje tam, kde skončil.
@@ -123,7 +125,7 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 | Položka | Predvolene | Na čo je |
 |---|---|---|
 | Spúšťať s Windows | vypnuté | Appka po prihlásení čaká pri hodinách. |
-| Jazyk | slovenčina | Slovenčina, English alebo Čeština. |
+| Jazyk | angličtina | Slovenčina, English alebo Čeština. |
 | Vyhľadávanie v sieti | zapnuté | Zariadenia sa nájdu cez mDNS. Po vypnutí nie si v sieti vidno a adresu zadáš ručne. |
 | Poslať do v Prieskumníkovi | zapnuté | Pridá appku do ponuky **Poslať do**. |
 | Upozorniť na novú verziu | zapnuté | Raz za deň sa opýta GitHubu na číslo poslednej verzie. Nič nesťahuje ani neinštaluje. |

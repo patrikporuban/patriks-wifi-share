@@ -18,6 +18,9 @@ TMP = Path(tempfile.mkdtemp(prefix="wfs-ui-", dir=os.environ.get("WFS_TEST_DIR")
 os.environ["WIFISHARE_HOME"] = str(TMP / "home")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wifishare"))
 import core  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 logging.disable(logging.CRITICAL)
 FTP_PORT, FAST_PORT = 22301, 22302

@@ -27,6 +27,9 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [str(HERE.parent / "wifishare"), str(HERE)]
 import fast  # noqa: E402
 import sync  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 from fast import FastError  # noqa: E402
 from sync import Abort, SyncEngine, key  # noqa: E402
 

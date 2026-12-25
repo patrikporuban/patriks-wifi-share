@@ -18,6 +18,9 @@ import webview  # noqa: E402
 
 import app  # noqa: E402
 import core  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 core.VERSION = "9.8.7"
 CTL = core.Controller()         # nespustený: nič nezdieľa ani neohlasuje
@@ -214,6 +217,7 @@ def check(what, ok, info=""):
     print("OK  " if ok else "ZLE ", what, info, flush=True)
     if not ok:
         BAD.append(what)
+    return ok
 
 
 def devtools(w, method, **params):
@@ -405,6 +409,29 @@ def langs(js, until):
     check("jazyk: neznamy sa neprijme", not js("(async () => { window.LR = await api.set_language('de'); })()") and until("window.LR === false", 8) and CTL.cfg.language == "sk")
 
 
+def phone_scene():
+    """Tá istá 3D scéna v stránke telefónu: nakreslí sa a všetky slová má od appky."""
+    assets = UI.parent / "android/app/src/main/assets"
+    html = (assets / "space.html").read_text("utf-8").replace("{{nonce}}", "skuska").replace("{{space}}", (UI / "ui" / "space.js").read_text("utf-8"))
+    p = webview.create_window("wfs-test-telefon", html=html, hidden=True)
+    try:
+        if not check("telefon 3D: stranka", p.events.loaded.wait(30)):
+            return
+        words = [f"slovo{i}" + (" {0}" if i == 7 else "") for i in range(9)]
+        look = dict.fromkeys(("read", "write", "bg", "part", "plate", "link"), "#445566")
+        state = {"status": "on", "enabled": True, "reach": True, "wide": 1.3, "calm": True, "look": look, "words": words,
+                 "shares": [{"path": m, "name": "p-" + m, "mode": m, "enabled": m != "full", "exists": True} for m in ("read", "upload", "full")],
+                 "devices": [], "rows": [], "paired": [], "nearby": [{"id": "x", "kind": "windows", "name": "<Stolný> {0}"}],
+                 "pairing": {"state": "compare", "name": "Iný", "kind": "android"}}
+        r = p.evaluate_js("""(() => { try { put(%s); if (Space.broken) return "bez grafiky"; Space.advance(1);
+            return { text: [...document.querySelectorAll('.tag')].map((e) => e.textContent), label: [...document.querySelectorAll('.tag')].map((e) => e.getAttribute('aria-label')).filter(Boolean),
+                     gate: document.getElementById('gate').getAttribute('aria-label') }; } catch (e) { return String(e); } })()""" % json.dumps(state))
+        check("telefon 3D: slova od appky", r == "bez grafiky" or isinstance(r, dict) and {"p-readslovo1", "p-uploadslovo2", "p-fullslovo4", "<Stolný> {0}slovo6", "Inýslovo8"} <= set(r["text"])
+              and "slovo7 <Stolný> {0}" in r["label"] and r["gate"] == "slovo0", r)
+    finally:
+        p.destroy()
+
+
 def run(w):
     js = w.evaluate_js
 
@@ -452,6 +479,7 @@ def run(w):
         news(w, js, until)
         syncs(w, js, until)
         langs(js, until)
+        phone_scene()
     except Exception as e:  # noqa: BLE001
         check("beh", False, repr(e))
     w.destroy()

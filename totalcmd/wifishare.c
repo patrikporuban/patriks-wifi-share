@@ -171,7 +171,7 @@ static void broken(Reply *r) {
     r->pipe = INVALID_HANDLE_VALUE;
 }
 
-/* Jazyk si používateľ vyberá v appke, tu sa len prečíta z jej nastavení: 0 slovenčina, 1 angličtina, 2 čeština.
+/* Jazyk si používateľ vyberá v appke, tu sa len prečíta z jej nastavení: 0 slovenčina, 1 angličtina, 2 čeština. Predvolená je angličtina.
  * Zapísaný je hneď na začiatku súboru a úvodzovka v cudzom texte je v JSON vždy za spätnou lomkou, nedá sa teda pomýliť. */
 static int language(void) {
     WCHAR path[MAX_PATH + 40];
@@ -181,17 +181,17 @@ static int language(void) {
         n = GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH);
         if (n && n < MAX_PATH) wcscat(path, L"\\WiFiShare");
     }
-    if (!n || n >= MAX_PATH) return 0;
+    if (!n || n >= MAX_PATH) return 1;
     wcscat(path, L"\\config.json");
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (f == INVALID_HANDLE_VALUE) return 1;
     if (!ReadFile(f, text, sizeof text - 1, &got, NULL)) got = 0;
     CloseHandle(f);
     text[got] = 0;
     at = strstr(text, "\"language\": \"");
-    if (!at) return 0;
+    if (!at) return 1;
     at += 13;
-    return !strncmp(at, "en\"", 3) ? 1 : !strncmp(at, "cs\"", 3) ? 2 : 0;
+    return !strncmp(at, "sk\"", 3) ? 0 : !strncmp(at, "cs\"", 3) ? 2 : 1;
 }
 
 /* `source` a `target` sú len pre okno s priebehom. Po návrate treba vždy zavolať done(). */

@@ -31,6 +31,9 @@ HERE = Path(__file__).resolve().parent
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, str(HERE.parent / "wifishare"))
 import fast  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 import identity  # noqa: E402
 import ref_peer as rp  # noqa: E402
 import mdns  # noqa: E402

@@ -19,6 +19,9 @@ import test_commander as tc  # noqa: E402
 import test_fast as tf  # noqa: E402
 import commander  # noqa: E402
 import core  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 DLL = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1].endswith("wfx64") else \
     os.path.join(tempfile.gettempdir(), "wifishare-plugin", "out", "WiFiShare.wfx64")
@@ -220,7 +223,7 @@ class Plugin(tc.Rig):
                 "print(d.FsFindFirstW('\\\\',ctypes.byref(w.WIN32_FIND_DATAW()))==2**64-1,ctypes.get_last_error())")
         home = Path(tempfile.mkdtemp(prefix="wfs-wfx-", dir=os.environ.get("WFS_TEST_DIR")))
         sk, en = "Appka Patrik's WiFi Share nebeží. Spusti ju a skús to znova.", "Patrik's WiFi Share is not running. Start it and try again."
-        for language, text in ((None, sk), ("sk", sk), ("en", en), ("cs", "Appka Patrik's WiFi Share neběží. Spusť ji a zkus to znovu."), ("xx", sk)):
+        for language, text in ((None, en), ("sk", sk), ("en", en), ("cs", "Appka Patrik's WiFi Share neběží. Spusť ji a zkus to znovu."), ("xx", en)):
             with self.subTest(language):
                 if language:                   # jazyk si plugin číta zo skutočných nastavení appky; ani podobný text v hesle ho nepomýli
                     with mock.patch.object(core, "HOME", home), mock.patch.object(core, "CONFIG_PATH", home / "config.json"):

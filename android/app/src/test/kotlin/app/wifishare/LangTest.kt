@@ -5,10 +5,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LangTest {
-    @After fun back() { lang = "sk" }
+    @After fun back() { lang = DEFAULT_LANG }
 
-    @Test fun slovakFirst() {
-        assertEquals("sk", lang)
+    @Test fun englishFirst() {
+        assertEquals("en", lang)
+        assertEquals("Received", tr(INBOX))
+    }
+
+    @Test fun slovak() {
+        lang = "sk"
         assertEquals("Zálohované: 3", tr("Zálohované: {0}", 3))
         assertEquals("3 súbory", files(3))
         assertEquals("1,5 MB", size(1572864))

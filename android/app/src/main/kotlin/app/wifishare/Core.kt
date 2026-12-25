@@ -177,12 +177,14 @@ object Core {
         o.objects("folders")?.forEach { f ->
             folders.add(Folder(f.text("id") ?: return@forEach, f.text("name") ?: return@forEach, Mode.of(f.text("mode")) ?: Mode.READ, f.bool("on") == true, f.text("tree")))
         }
-        if (folders.none { it.tree == null }) folders.add(0, Folder("inbox", INBOX, Mode.UPLOAD, true, null))
+        lang = o.text("lang")?.takeIf { it in LANGS } ?: DEFAULT_LANG
+        val inbox = folders.indexOfFirst { it.tree == null }
+        if (inbox < 0) folders.add(0, Folder("inbox", tr(INBOX), Mode.UPLOAD, true, null))
+        else if ("lang" !in o && folders[inbox].name == INBOX) folders[inbox] = folders[inbox].copy(name = freeName(tr(INBOX), folders[inbox].id))      // z verzie bez jazykov
         o.child("networks")?.forEach { (k, v) -> if (v is Boolean) networks[k] = v }
         byName = o.bool("byName") == true
         find = o.bool("find") != false
         view3d = o.bool("view3d") == true
-        lang = o.text("lang")?.takeIf { it in LANGS } ?: "sk"
         news = o.bool("news") != false
         newsAt = o.long("newsAt") ?: 0
         newest = o.text("newest")

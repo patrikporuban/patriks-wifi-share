@@ -24,6 +24,9 @@ os.environ["WIFISHARE_HOME"] = str(TMP / "odkaz" / "home")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "wifishare"))
 import core  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 logging.disable(logging.CRITICAL)
 PORT = 22331

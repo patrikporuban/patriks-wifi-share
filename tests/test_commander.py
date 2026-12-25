@@ -19,6 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_fast as tf  # noqa: E402
 import commander  # noqa: E402
 import fast  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 DEV = "/Druhý"
 

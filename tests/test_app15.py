@@ -27,6 +27,9 @@ import app  # noqa: E402
 import core  # noqa: E402
 import fast  # noqa: E402
 import sync  # noqa: E402
+import lang  # noqa: E402
+
+lang.DEFAULT = lang.code = "sk"           # testy čítajú slovenské texty
 
 LOG = []
 handler = logging.Handler()
