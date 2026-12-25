@@ -57,7 +57,7 @@ jobs:
       - name: Testy
         run: |
           ./totalcmd/build.ps1 -Version $env:VERSION
-          $zle = foreach ($t in 'ui', 'page', 'ftps', 'app14', 'app15', 'sync', 'commander', 'wfx') {
+          $zle = foreach ($t in 'lang', 'ui', 'page', 'ftps', 'app14', 'app15', 'sync', 'commander', 'wfx') {
             python tests/test_$t.py | Out-Host
             if ($LASTEXITCODE) { $t }
           }

@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private const val VIA = "Rýchly režim, šifrovaný"
+private val VIA get() = tr("Rýchly režim, šifrovaný")
 
 /** Prebiehajúce prenosy nad plochou. [room] je miesto po hlavný vypínač, ten nesmie zakryť ani otvorený zoznam. */
 @Composable
@@ -36,13 +36,13 @@ fun Moves(list: List<Move>, open: Boolean, room: Dp, modifier: Modifier, toggle:
     val one = list.singleOrNull()
     val title = when {
         one != null && !open -> one.title
-        run.isEmpty() -> if (one != null) "Prenos skončil" else "Prenosy skončili"
-        else -> "${run.size} " + if (run.size == 1) "prenos" else if (run.size < 5) "prenosy" else "prenosov"
+        run.isEmpty() -> if (one != null) tr("Prenos skončil") else tr("Prenosy skončili")
+        else -> moving(run.size)
     }
     BackHandler(open, toggle)
     Column(modifier.fillMaxWidth().heightIn(max = if (open) room else Dp.Unspecified).clip(RoundedCornerShape(16.dp)).background(back)) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Zbaliť" else "Zobraziť prenosy", role = Role.Button, onClick = toggle)
-            .semantics(true) { stateDescription = if (open) "Rozbalené" else "Zbalené" }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) tr("Zbaliť") else tr("Zobraziť prenosy"), role = Role.Button, onClick = toggle)
+            .semantics(true) { stateDescription = if (open) tr("Rozbalené") else tr("Zbalené") }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Ring(percent, if ((run.firstOrNull() ?: list[0]).write) t.write else t.read)
             Column(Modifier.padding(start = 14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,10 +82,10 @@ private fun MoveRow(m: Move, history: () -> Unit) {
             if (m.run && m.percent != null) T("${m.percent} %", lines = 1)
         }
         if (m.run && m.percent != null) Bar(m.percent, if (m.write) t.write else t.read, m.title)
-        T(m.who + if (m.left > 0) ", ešte ${eta(m.left)}" else "", size = 14, color = t.soft, lines = 2)
+        T(m.who + if (m.left > 0) tr(", ešte {0}", eta(m.left)) else "", size = 14, color = t.soft, lines = 2)
         Row(Modifier.fillMaxWidth().heightIn(min = if (m.id != null) 48.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
             Via(VIA + if (m.rate > 0) ", ${size(m.rate)}/s" else "", Modifier.weight(1f))
-            if (m.id != null) { if (m.run) Link("Zastaviť") { Core.act { it.cancel(m.id) } } else Link("Zobraziť", onClick = history) }
+            if (m.id != null) { if (m.run) Link(tr("Zastaviť")) { Core.act { it.cancel(m.id) } } else Link(tr("Zobraziť"), onClick = history) }
         }
     }
 }

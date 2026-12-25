@@ -85,26 +85,26 @@ fun ScanPanel(asks: Asks, close: () -> Unit, address: () -> Unit) {
     }
 
     @Composable fun words() {
-        T(if (strange > 0) "Toto nie je kód z tejto appky" else "Zobraz kód v appke $APP na druhom zariadení a namier naň telefón.", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        T(if (strange > 0) tr("Toto nie je kód z tejto appky") else tr("Zobraz kód v appke {0} na druhom zariadení a namier naň telefón.", APP), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (strange > 0) t.bad else t.soft)
-        Link("Zadať adresu ručne", Modifier.offset(x = (-6).dp), onClick = address)
+        Link(tr("Zadať adresu ručne"), Modifier.offset(x = (-6).dp), onClick = address)
     }
     Column(Modifier.fillMaxSize()) {
-        Head("Naskenovať QR kód", close)
+        Head(tr("Naskenovať QR kód"), close)
         when {
             broken || !allowed -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                T(if (broken) "Kamera sa nedá spustiť. Možno ju práve používa iná appka." else if (refused) "Bez povolenia na kameru sa kód nedá naskenovať. Zariadenia môžeš prepojiť aj zadaním adresy."
-                    else "Android sa opýta na kameru. Appka ňou len prečíta kód, obraz nikam neukladá ani neposiela.", color = t.soft)
+                T(if (broken) tr("Kamera sa nedá spustiť. Možno ju práve používa iná appka.") else if (refused) tr("Bez povolenia na kameru sa kód nedá naskenovať. Zariadenia môžeš prepojiť aj zadaním adresy.")
+                    else tr("Android sa opýta na kameru. Appka ňou len prečíta kód, obraz nikam neukladá ani neposiela."), color = t.soft)
                 FlowRow(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                    if (broken) Btn("Skúsiť znova", go = true) { broken = false }
-                    else if (refused && !asks.canAskCamera()) Btn("Otvoriť nastavenia", go = true) { asks.settings() }
-                    else Btn("Povoliť kameru", go = true) { ask() }
-                    Btn("Zadať adresu ručne", onClick = address)
+                    if (broken) Btn(tr("Skúsiť znova"), go = true) { broken = false }
+                    else if (refused && !asks.canAskCamera()) Btn(tr("Otvoriť nastavenia"), go = true) { asks.settings() }
+                    else Btn(tr("Povoliť kameru"), go = true) { ask() }
+                    Btn(tr("Zadať adresu ručne"), onClick = address)
                 }
             }
             else -> BoxWithConstraints(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
                 val tall = maxHeight
-                val view = Modifier.clip(RoundedCornerShape(24.dp)).background(t.well).clearAndSetSemantics { contentDescription = "Obraz z kamery" }
+                val view = Modifier.clip(RoundedCornerShape(24.dp)).background(t.well).clearAndSetSemantics { contentDescription = tr("Obraz z kamery") }
                 if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
                     Camera(view.weight(1f).fillMaxHeight(), ::read) { broken = true }
                     Column(Modifier.width(240.dp).verticalScroll(rememberScrollState())) { words() }

@@ -55,8 +55,8 @@ fun spellings(chosen: Set<String>, found: Collection<Album>): Set<String> {
 
 /** Názov albumu; pri rovnakých názvoch pomôže celá cesta. */
 fun albumName(path: String, all: List<Album>): String {
-    fun short(p: String) = p.trimEnd('/').substringAfterLast('/').ifEmpty { "Úložisko telefónu" }
-    if (path == CAMERA) return "Fotoaparát"
+    fun short(p: String) = p.trimEnd('/').substringAfterLast('/').ifEmpty { tr("Úložisko telefónu") }
+    if (path == CAMERA) return tr("Fotoaparát")
     return if (all.count { short(it.path).equals(short(path), true) } > 1) path.trimEnd('/').replace("/", " / ") else short(path)
 }
 
@@ -145,17 +145,17 @@ fun back(reason: String, fails: Int, since: Long): Boolean = reason in LOST && s
 /** Prečo záloha čaká. Null, ak netreba povedať nič. */
 fun backupWhy(reason: String): String? = when (reason) {
     "" -> null
-    "offline", "wifi", "mismatch" -> "Počítač v tejto Wi-Fi nevidím. Pokračovať bude samo, keď ho nájdem."
-    "charging" -> "Čaká na nabíjanie."
-    "closed", "timeout", "busy", "io", "cancelled", "badrequest", "badpath" -> "Spojenie s počítačom sa prerušilo. Pokračovať bude samo."
-    "nospace" -> "V počítači nie je dosť miesta. Uvoľni ho, potom bude pokračovať samo."
-    "permission" -> "Chýba povolenie na fotky, záloha stojí."
-    "lan" -> "Chýba povolenie na zariadenia v okolí, záloha stojí."
-    "folder" -> "Priečinok počítač už nezdieľa, záloha stojí. Zdieľaj ho znova alebo vyber iný."
-    "readonly" -> "Do priečinka sa už nedá nahrávať, záloha stojí. Povoľ to v počítači alebo vyber iný priečinok."
-    "unpaired" -> "Počítač ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova."
-    "some" -> "Niektoré súbory sa nedali prečítať. Skúsim ich znova o deň."
-    "user" -> "Zastavené. Pokračovať bude samo o dve hodiny alebo pri novej fotke."
-    "system" -> "Android zálohu prerušil. O chvíľu bude pokračovať samo."
-    else -> "Záloha sa nepodarila. Skúsim to znova neskôr."
+    "offline", "wifi", "mismatch" -> tr("Počítač v tejto Wi-Fi nevidím. Pokračovať bude samo, keď ho nájdem.")
+    "charging" -> tr("Čaká na nabíjanie.")
+    "closed", "timeout", "busy", "io", "cancelled", "badrequest", "badpath" -> tr("Spojenie s počítačom sa prerušilo. Pokračovať bude samo.")
+    "nospace" -> tr("V počítači nie je dosť miesta. Uvoľni ho, potom bude pokračovať samo.")
+    "permission" -> tr("Chýba povolenie na fotky, záloha stojí.")
+    "lan" -> tr("Chýba povolenie na zariadenia v okolí, záloha stojí.")
+    "folder" -> tr("Priečinok počítač už nezdieľa, záloha stojí. Zdieľaj ho znova alebo vyber iný.")
+    "readonly" -> tr("Do priečinka sa už nedá nahrávať, záloha stojí. Povoľ to v počítači alebo vyber iný priečinok.")
+    "unpaired" -> tr("Počítač ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova.")
+    "some" -> tr("Niektoré súbory sa nedali prečítať. Skúsim ich znova o deň.")
+    "user" -> tr("Zastavené. Pokračovať bude samo o dve hodiny alebo pri novej fotke.")
+    "system" -> tr("Android zálohu prerušil. O chvíľu bude pokračovať samo.")
+    else -> tr("Záloha sa nepodarila. Skúsim to znova neskôr.")
 }

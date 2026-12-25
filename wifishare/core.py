@@ -28,6 +28,7 @@ from pyftpdlib.handlers import FTPHandler
 from pyftpdlib.servers import ThreadedFTPServer
 
 import update
+from lang import tr
 from networks import Network, current_networks
 
 try:
@@ -86,6 +87,7 @@ class Share:
 class Config:
     enabled: bool = False                 # hlavný vypínač
     autostart: bool = False
+    language: str = "sk"                  # sk, en, cs. Číta ho aj plugin, preto je hneď na začiatku.
     port: int = 2121
     passive_from: int = 60000
     passive_to: int = 60050
@@ -99,7 +101,7 @@ class Config:
     sounds: bool = True
     view3d: bool = False                  # 3D pohľad, platí len pre toto okno
     device_names: dict[str, str] = field(default_factory=dict)   # IP → vlastný názov
-    device_name: str = field(default_factory=lambda: clean_name(socket.gethostname()) or "Počítač")
+    device_name: str = field(default_factory=lambda: clean_name(socket.gethostname()) or tr("Počítač"))
     fast_port: int = 2122
     discover: bool = True                 # mDNS: hľadať zariadenia v sieti a byť nájditeľný
     ftp: bool = True                      # pre zariadenia bez appky
@@ -506,20 +508,20 @@ def make_handler(subnet: ipaddress.IPv4Network | None, clients: Clients, tls=Non
             except ValueError:
                 ok = False
             if not ok:
-                activity.add("blocked", f"Odmietnuté {self.remote_ip} (mimo lokálnej siete)")
+                activity.add("blocked", tr("Odmietnuté {0} (mimo lokálnej siete)", self.remote_ip))
                 self.close()
 
         def on_login(self, username):
             clients.add(self)
-            activity.add("login", f"{self.remote_ip} sa pripojil")
+            activity.add("login", tr("{0} sa pripojil", self.remote_ip))
 
         def on_login_failed(self, username, password):
-            activity.add("blocked", f"{self.remote_ip} – nesprávne heslo")
+            activity.add("blocked", tr("{0} – nesprávne heslo", self.remote_ip))
 
         def on_disconnect(self):
             clients.remove(self)
             if self.authenticated:
-                activity.add("logout", f"{self.remote_ip} sa odpojil")
+                activity.add("logout", tr("{0} sa odpojil", self.remote_ip))
 
         def _rel(self, path):
             try:
@@ -537,7 +539,7 @@ def make_handler(subnet: ipaddress.IPv4Network | None, clients: Clients, tls=Non
             if os.path.lexists(file) and not self._may_overwrite(file):
                 self._restart_position = 0
                 self.respond("550 File already exists.")
-                activity.add("blocked", f"Neprepísané, súbor už existuje: {self._rel(file)}")
+                activity.add("blocked", tr("Neprepísané, súbor už existuje: {0}", self._rel(file)))
                 return None
             done = super().ftp_STOR(file, mode)
             if done:
@@ -567,7 +569,7 @@ def make_handler(subnet: ipaddress.IPv4Network | None, clients: Clients, tls=Non
             activity.add("up", f"↑ {self._rel(file)}")
 
         def on_incomplete_file_received(self, file):
-            activity.add("blocked", f"Prerušené nahrávanie {self._rel(file)}")
+            activity.add("blocked", tr("Prerušené nahrávanie {0}", self._rel(file)))
 
     return Handler
 
@@ -595,7 +597,7 @@ class ShareServer:
             self.error = None
             mapping = build_root(shares)
             if not mapping:
-                self.error = "Nie je vybraný žiadny priečinok"
+                self.error = tr("Nie je vybraný žiadny priečinok")
                 return
             auth = DummyAuthorizer()
             auth.add_user(cfg.username, cfg.password, str(ROOT_DIR), perm="elr")
@@ -613,7 +615,7 @@ class ShareServer:
                 except Exception:  # noqa: BLE001
                     log.exception("Certifikát pre FTP")
             if not tls and not cfg.ftp_plain:       # radšej nič ako potichu nešifrovane
-                self.error = "Šifrované FTP sa nepodarilo pripraviť"
+                self.error = tr("Šifrované FTP sa nepodarilo pripraviť")
                 return
             handler = make_handler(net.subnet, clients, tls, cfg.ftp_plain)
             handler.authorizer = auth
@@ -624,7 +626,7 @@ class ShareServer:
             try:
                 srv = ThreadedFTPServer((net.ip, cfg.port), handler)
             except OSError as e:
-                self.error = f"Port {cfg.port} sa nedá použiť: {e.strerror or e}"
+                self.error = tr("Port {0} sa nedá použiť: {1}", cfg.port, e.strerror or e)
                 return
             srv.max_cons, srv.max_cons_per_ip = 40, 20
             self.server, self.bound, self.network = srv, (net.ip, cfg.port), net.name
@@ -633,12 +635,12 @@ class ShareServer:
             self.thread = threading.Thread(target=srv.serve_forever, kwargs={"handle_exit": False},
                                            daemon=True, name="ftp")
             self.thread.start()
-            activity.add("start", f"Server beží na {self.url} ({net.name})")
+            activity.add("start", tr("Server beží na {0} ({1})", self.url, net.name))
 
-    def stop(self, reason: str = "Server zastavený") -> None:
+    def stop(self, reason: str | None = None) -> None:
         with self.lock:
             if self._stop_locked():
-                activity.add("stop", reason)
+                activity.add("stop", reason or tr("Server zastavený"))
 
     def _stop_locked(self) -> bool:
         if not self.server:
@@ -744,7 +746,7 @@ class Controller:
                 log.exception("Rýchly režim sa nespustil")
         else:
             log.error("Rýchly režim sa nenačítal: %s", FAST_MISSING)
-        self._fast_error = "Rýchly režim nie je k dispozícii"
+        self._fast_error = tr("Rýchly režim nie je k dispozícii")
         return None
 
     def _make_sync(self):
@@ -771,7 +773,7 @@ class Controller:
     def _sync_state(self) -> list[dict]:
         """Do okna chodí každú chvíľu, preto bez zoznamov súborov; tie si okno vypýta, keď ich ukazuje."""
         keep = ("id", "fp", "name", "remote", "local", "state", "code", "last", "done", "total", "recent")
-        return [{k: p[k] for k in keep} | {"name": p["name"] or "Neznáme zariadenie", "files": p["counts"].get("files", 0),
+        return [{k: p[k] for k in keep} | {"name": p["name"] or tr("Neznáme zariadenie"), "files": p["counts"].get("files", 0),
                                            "problems": p["counts"].get("problems", 0), "conflicts": len(p["conflicts"]),
                                            "token": p["plan"]["token"] if p["plan"] else None} for p in self.sync_list()]
 
@@ -805,18 +807,18 @@ class Controller:
         elif kind == "look":
             self._adopt_look(data)
         elif kind == "pair_request":
-            self.on_pair_request(clean_name(data.get("name")) or "Neznáme zariadenie")
+            self.on_pair_request(clean_name(data.get("name")) or tr("Neznáme zariadenie"))
         elif kind == "transfer_done" and data.get("state") == "done":
             self.on_transfer_done()
         elif kind == "note":
-            text, name = clean_text(data.get("text")), clean_name(data.get("name")) or "Neznáme zariadenie"
+            text, name = clean_text(data.get("text")), clean_name(data.get("name")) or tr("Neznáme zariadenie")
             if not text:
                 return
             self.notes.add(name, text)
             self.on_note(name)
         elif kind == "paired" and self._qr and self._qr["state"] == "shown":
             self.qr_stop()
-            self._qr = {"state": "paired", "name": clean_name(data.get("name")) or "Zariadenie"}
+            self._qr = {"state": "paired", "name": clean_name(data.get("name")) or tr("Zariadenie")}
         elif kind == "unpaired" and str(data.get("fp")) in self.cfg.last_folder:
             self.remember(str(data.get("fp")), None)
         self.on_change()
@@ -861,7 +863,7 @@ class Controller:
                 log.exception("Zastavenie synchronizácie")
         with self._lock:
             self._stop_fast()
-        self.srv.stop("Aplikácia ukončená")
+        self.srv.stop(tr("Aplikácia ukončená"))
 
     def poke(self):
         self._wake.set()
@@ -944,8 +946,8 @@ class Controller:
                        tuple((s.path, s.name, s.mode, s.enabled) for s in shares))
             if sig is None:
                 if self.srv.running:
-                    self.srv.stop("Zdieľanie vypnuté" if not self.cfg.enabled else "FTP vypnuté" if net
-                                  else "Odpojené od dôveryhodnej siete – server zastavený")
+                    self.srv.stop(tr("Zdieľanie vypnuté") if not self.cfg.enabled else tr("FTP vypnuté") if net
+                                  else tr("Odpojené od dôveryhodnej siete – server zastavený"))
                 self.srv.error = None
             elif force or sig != self._sig or not self.srv.running:
                 if sig != self._sig or force or not self.srv.error:
@@ -969,13 +971,13 @@ class Controller:
                 self.node.start(net.ip, net.subnet, self.cfg.fast_port, shares, discover=self.cfg.discover)
                 self._fast_error = self.node.error
                 if self._fast_error and self._fast_error != before:
-                    activity.add("blocked", f"Rýchly režim: {self._fast_error}")
+                    activity.add("blocked", tr("Rýchly režim: {0}", self._fast_error))
                 started = self.node.running
             elif key != self._fast_shares:
                 self.node.set_shares(shares)
         except Exception as e:  # noqa: BLE001 – FTP musí fungovať, aj keď rýchly režim zlyhá
             log.exception("Rýchly režim")
-            self._fast_error = f"Rýchly režim sa nedá spustiť: {e}"
+            self._fast_error = tr("Rýchly režim sa nedá spustiť: {0}", e)
         self._fast_sig, self._fast_shares = sig, key
         if started and self.sync:               # sieť je späť, nečaká sa na ďalší pokus
             for p in self.sync_list():
@@ -1012,7 +1014,7 @@ class Controller:
             except Exception:  # noqa: BLE001
                 log.exception("Stav rýchleho režimu")
         def named(d):
-            return d | {"name": clean_name(d.get("name")) or d.get("addr") or "Neznáme zariadenie"}
+            return d | {"name": clean_name(d.get("name")) or d.get("addr") or tr("Neznáme zariadenie")}
         for key in ("paired", "nearby", "clients"):
             out[key] = [named(d) for d in out[key]]
         out["pairing"] = named(out["pairing"]) if out["pairing"] else None
@@ -1125,7 +1127,7 @@ class Controller:
                 self.node.set_look(self.cfg.look)
 
     def set_device_name(self, name: str) -> None:
-        self.update(lambda c: setattr(c, "device_name", clean_name(name) or clean_name(socket.gethostname()) or "Počítač"))
+        self.update(lambda c: setattr(c, "device_name", clean_name(name) or clean_name(socket.gethostname()) or tr("Počítač")))
         if self.node:
             self.node.set_name(self.cfg.device_name)
 
@@ -1137,17 +1139,17 @@ class Controller:
         own = cfg.networks.get(here, {}).get("folders", {}) if here else {}
         network = self.srv.network or (tnet.name if tnet and self.fast_running else None)
         if not cfg.enabled:
-            status, msg = "off", "Zdieľanie je vypnuté"
+            status, msg = "off", tr("Zdieľanie je vypnuté")
         elif network:
-            status, msg = "on", f"Zdieľam na sieti {network}"
+            status, msg = "on", tr("Zdieľam na sieti {0}", network)
         elif self.srv.error or tnet and not cfg.ftp and self._fast_error:
             status, msg = "error", self.srv.error or self._fast_error
         elif not cur:
-            status, msg = "offline", "Nie si pripojený k žiadnej sieti"
+            status, msg = "offline", tr("Nie si pripojený k žiadnej sieti")
         elif not tnet:
-            status, msg = "paused", "Pozastavené – aktuálna sieť nie je dôveryhodná"
+            status, msg = "paused", tr("Pozastavené – aktuálna sieť nie je dôveryhodná")
         else:
-            status, msg = "waiting", "Spúšťam…"
+            status, msg = "waiting", tr("Spúšťam…")
         quick = self._fast_state()
         return {
             "status": status, "message": msg, "url": self.srv.url, "network": network,

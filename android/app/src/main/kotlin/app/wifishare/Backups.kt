@@ -190,7 +190,7 @@ object Backups {
     /** Zrušené prepojenie zálohu vypne, iný počítač sa nikdy nevyberie. */
     fun unpaired() {
         if (set.fp.isEmpty() || Core.node.isPaired(set.fp)) return
-        if (set.on) Core.notice = "Záloha fotiek je vypnutá, počítač už nie je prepojený"
+        if (set.on) Core.notice = tr("Záloha fotiek je vypnutá, počítač už nie je prepojený")
         off(BackupSet())
     }
 
@@ -320,7 +320,7 @@ object Backups {
         run = null
         tried = SystemClock.elapsedRealtime()
         r.job?.let { (s, p) -> s.jobFinished(p, false) }
-        if (r.saved > 0) Core.tell("down", "Zálohované do počítača: ${r.saved}")
+        if (r.saved > 0) Core.tell("down", tr("Zálohované do počítača: {0}", r.saved))
         val more = next
         next = false
         if (!set.on) return

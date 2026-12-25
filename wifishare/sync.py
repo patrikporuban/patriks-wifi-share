@@ -32,6 +32,7 @@ from pathlib import Path
 
 import fast
 from fast import Closed, FastError
+from lang import tr
 
 log = logging.getLogger("wifishare")
 
@@ -1119,10 +1120,10 @@ class Run:
 
     # -- konflikty
     def _rename_conflict(self, side: Side, source: str, rel: str) -> str:
-        device = self.e.node.name if side.n == 0 else (self.link.device(self.p.fp) or {}).get("name") or "zariadenie"
+        device = self.e.node.name if side.n == 0 else (self.link.device(self.p.fp) or {}).get("name") or tr("zariadenie")
         device = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f]', "_", device)
         now = time.time()
-        note = f" (konflikt, {device}, {time.strftime('%Y-%m-%d %H.%M', time.localtime(now))}"
+        note = f" ({tr('konflikt')}, {device}, {time.strftime('%Y-%m-%d %H.%M', time.localtime(now))}"
         stem, ext = ntpath.splitext(base_name(rel))
         if len(ext.encode()) > 40:
             stem, ext = stem + ext, ""

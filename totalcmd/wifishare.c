@@ -171,10 +171,34 @@ static void broken(Reply *r) {
     r->pipe = INVALID_HANDLE_VALUE;
 }
 
+/* Jazyk si používateľ vyberá v appke, tu sa len prečíta z jej nastavení: 0 slovenčina, 1 angličtina, 2 čeština.
+ * Zapísaný je hneď na začiatku súboru a úvodzovka v cudzom texte je v JSON vždy za spätnou lomkou, nedá sa teda pomýliť. */
+static int language(void) {
+    WCHAR path[MAX_PATH + 40];
+    char text[2049], *at;
+    DWORD got = 0, n = GetEnvironmentVariableW(L"WIFISHARE_HOME", path, MAX_PATH);
+    if (!n) {
+        n = GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH);
+        if (n && n < MAX_PATH) wcscat(path, L"\\WiFiShare");
+    }
+    if (!n || n >= MAX_PATH) return 0;
+    wcscat(path, L"\\config.json");
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (!ReadFile(f, text, sizeof text - 1, &got, NULL)) got = 0;
+    CloseHandle(f);
+    text[got] = 0;
+    at = strstr(text, "\"language\": \"");
+    if (!at) return 0;
+    at += 13;
+    return !strncmp(at, "en\"", 3) ? 1 : !strncmp(at, "cs\"", 3) ? 2 : 0;
+}
+
 /* `source` a `target` sú len pre okno s priebehom. Po návrate treba vždy zavolať done(). */
 static void ask(Reply *r, WCHAR *source, WCHAR *target, const WCHAR *op, int count, const WCHAR *const *args) {
-    static const WCHAR OFF[] = L"app\0Appka Patrik's WiFi Share nebeží. Spusti ju a skús to znova.";
-    static const WCHAR LOST[] = L"app\0Spojenie s appkou sa prerušilo.";
+    static const WCHAR *const OFF[] = {L"Appka Patrik's WiFi Share nebeží. Spusti ju a skús to znova.", L"Patrik's WiFi Share is not running. Start it and try again.",
+                                       L"Appka Patrik's WiFi Share neběží. Spusť ji a zkus to znovu."};
+    static const WCHAR *const LOST[] = {L"Spojenie s appkou sa prerušilo.", L"The connection to the app was lost.", L"Spojení s appkou se přerušilo."};
     const WCHAR *all[8] = {L"1", op};
     size_t len = 0, at = 4;
     BYTE *msg;
@@ -216,10 +240,12 @@ static void ask(Reply *r, WCHAR *source, WCHAR *target, const WCHAR *op, int cou
         }
     }
     broken(r);
-    size_t n = sent ? sizeof LOST : sizeof OFF;
-    if ((r->answer.text = malloc(n))) {
-        memcpy(r->answer.text, sent ? LOST : OFF, n);
-        r->answer.len = n / sizeof(WCHAR);
+    const WCHAR *why = (sent ? LOST : OFF)[language()];
+    size_t n = 4 + wcslen(why) + 1;                  /* kód „app“, nula, text, nula */
+    if ((r->answer.text = malloc(n * sizeof(WCHAR)))) {
+        wcscpy(r->answer.text, L"app");
+        wcscpy(r->answer.text + 4, why);
+        r->answer.len = n;
     }
 }
 
@@ -230,7 +256,8 @@ static const WCHAR *explain(Reply *r, BOOL loud) {
     size_t at = r->at;
     const WCHAR *code = next(&r->answer, &at), *text = next(&r->answer, &at);
     WCHAR copy[400];
-    if (!*text) text = L"Nepodarilo sa.";
+    static const WCHAR *const FAILED[] = {L"Nepodarilo sa.", L"It didn't work.", L"Nepovedlo se."};
+    if (!*text) text = FAILED[language()];
     wcsncpy(copy, text, 399);
     copy[399] = 0;
     if (logger) logger(plugin, MSG_IMPORTANTERROR, copy);
@@ -347,8 +374,12 @@ static BOOL copy_button(HWND window, const WCHAR *name) {
     _snwprintf(text, 1199, L"TOTALCMD#BAR#DATA\r\ncd \\\\\\%ls\\%ls\\\r\n\r\n%ls,%d\r\n%ls\r\n\r\n\r\n-1\r\n", TITLE, name, file, device_icon(name) - 1, name);
     text[1199] = 0;
     BOOL ok = copy_text(window, text);
-    _snwprintf(said, 399, ok ? L"Tlačidlo zariadenia %ls je v schránke.\n\nKlikni pravým tlačidlom myši na prázdne miesto v hornej lište a vyber Prilepiť."
-                             : L"Tlačidlo zariadenia %ls sa nepodarilo dať do schránky.", name);
+    static const WCHAR *const DONE[] = {L"Tlačidlo zariadenia %ls je v schránke.\n\nKlikni pravým tlačidlom myši na prázdne miesto v hornej lište a vyber Prilepiť.",
+                                        L"The button for %ls is in the clipboard.\n\nRight-click an empty spot on the button bar and choose Paste.",
+                                        L"Tlačítko zařízení %ls je ve schránce.\n\nKlikni pravým tlačítkem myši na prázdné místo v horní liště a vyber Vložit."};
+    static const WCHAR *const NOT[] = {L"Tlačidlo zariadenia %ls sa nepodarilo dať do schránky.", L"The button for %ls could not be put in the clipboard.",
+                                       L"Tlačítko zařízení %ls se nepodařilo dát do schránky."};
+    _snwprintf(said, 399, (ok ? DONE : NOT)[language()], name);
     said[399] = 0;
     if (request) request(plugin, RT_MSGOK, (WCHAR *)TITLE, said, NULL, 0);
     return ok;

@@ -35,7 +35,7 @@ logging.getLogger().addHandler(handler)
 logging.getLogger("wifishare").setLevel(logging.DEBUG)
 PC, PHONE = "ab" * 32, "cd" * 32
 TOKEN = "0123456789abcdef"
-PAGE = (SRC / "ui" / "index.html").read_text("utf-8")
+PAGE = re.sub(r'\b_\(("[^"]*")\)', r"\1", (SRC / "ui" / "index.html").read_text("utf-8"))       # bez značiek prekladu
 
 
 def until(fn, sec=20, what="podmienka"):

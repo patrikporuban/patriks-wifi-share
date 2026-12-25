@@ -25,8 +25,10 @@ import webview
 import commander
 import core
 import icon
+import lang
 import sounds
 import update
+from lang import tr
 
 HERE = Path(__file__).resolve().parent
 IPC_ADDR = ("127.0.0.1", 47821)       # druhá inštancia povie prvej „ukáž okno“, prípadne „spýtaj sa, kam poslať toto“
@@ -143,6 +145,14 @@ class Api:
     def set_enabled(self, on):
         self._ctl.update(lambda c: setattr(c, "enabled", bool(on)))
         return self.get_state()
+
+    def set_language(self, code):
+        """Okno sa po zmene načíta znova, zvyšok programu píše novým jazykom hneď."""
+        if code not in lang.LANGS:
+            return False
+        lang.use(code)
+        self._ctl.update(lambda c: setattr(c, "language", code))
+        return True
 
     def set_autostart(self, on):
         core.set_autostart(bool(on))
@@ -549,13 +559,14 @@ class Api:
 class App:
     def __init__(self, start_hidden: bool, send: list[str] = ()):
         self.ctl = core.Controller()
+        lang.use(self.ctl.cfg.language)
         if send:
             self.ctl.parcels.add(list(send), offer=True)
         self.api = Api(self.ctl)
         self.quitting = False
-        self.start_hidden = start_hidden
+        self.shown = not start_hidden
         self.window = webview.create_window(
-            core.APP_TITLE, url=str(HERE / "ui" / "index.html"), js_api=self.api,
+            core.APP_TITLE, url=f"{HERE / 'ui' / 'index.html'}?lang={lang.code}", js_api=self.api,
             width=1020, height=690, min_size=(900, 560), background_color=theme_of(self.ctl.cfg)["bg"],
             hidden=start_hidden,
         )
@@ -592,11 +603,11 @@ class App:
 
     def _menu(self):
         return pystray.Menu(
-            pystray.MenuItem(f"Otvoriť {core.APP_TITLE}", lambda *_: self.show(), default=True),
-            pystray.MenuItem("Zdieľanie zapnuté", lambda *_: self._toggle(),
+            pystray.MenuItem(lambda _: tr("Otvoriť {0}", core.APP_TITLE), lambda *_: self.show(), default=True),
+            pystray.MenuItem(lambda _: tr("Zdieľanie zapnuté"), lambda *_: self._toggle(),
                              checked=lambda _: self.ctl.cfg.enabled),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Ukončiť", lambda *_: self.quit()),
+            pystray.MenuItem(lambda _: tr("Ukončiť"), lambda *_: self.quit()),
         )
 
     def _toggle(self):
@@ -604,12 +615,14 @@ class App:
 
     def _on_change(self):
         st = self.ctl.state()
-        look = (st["status"], st["theme"])
+        look = (st["status"], st["theme"], lang.code)
         if look != self._last_look:
             theme = theme_of(self.ctl.cfg)
             self.tray.icon = icon.draw(st["status"], colors=(theme["read"], theme["write"]))
             if self._last_look and self._last_look[1] != st["theme"]:
                 tint_title_bar(theme["bg"])
+            if self._last_look and self._last_look[2] != lang.code:
+                self.tray.update_menu()
             self._last_look = look
         on = st["status"] == "on"
         if on != self._was_on:
@@ -624,19 +637,20 @@ class App:
 
     def _on_new_network(self, name: str):
         self._sound("network")
-        self._tell(f"Zatiaľ tu nezdieľam. Klikni a vyber, čo platí v sieti {name}.", "Nová sieť")
+        self._tell(tr("Zatiaľ tu nezdieľam. Klikni a vyber, čo platí v sieti {0}.", name), tr("Nová sieť"))
 
     def _on_pair_request(self, name: str):
         self._sound("pair")
-        self._tell("Klikni a porovnaj kód na oboch zariadeniach.", f"{name} sa chce prepojiť")
+        self._tell(tr("Klikni a porovnaj kód na oboch zariadeniach."), tr("{0} sa chce prepojiť", name))
 
     def _on_note(self, name: str):
         self._sound("join")
-        self._tell(f"Poslalo ho zariadenie {name}. Klikni a prečítaj si ho v okne.", "Nový text")   # obsah sem nepatrí
+        self._tell(tr("Poslalo ho zariadenie {0}. Klikni a prečítaj si ho v okne.", name), tr("Nový text"))   # obsah sem nepatrí
 
     def _on_sync_waiting(self):
         self._sound("pair")
-        self._tell("Klikni a pozri si, čo sa má zmeniť. Dovtedy sa nič nezmaže ani neprepíše.", "Synchronizácia čaká na teba", True)
+        self._tell(tr("Klikni a pozri si, čo sa má zmeniť. Dovtedy sa nič nezmaže ani neprepíše."),
+                   tr("Synchronizácia čaká na teba"), True)
 
     def _tell(self, text: str, title: str, about_sync: bool = False):
         self._balloon_sync = about_sync
@@ -678,6 +692,7 @@ class App:
         self._tell_shown(True)
 
     def _tell_shown(self, shown: bool):
+        self.shown = shown
         if not shown:
             self.api.qr_stop()
         self._run_js(f"window.onShown && window.onShown({str(shown).lower()})")
@@ -730,8 +745,7 @@ class App:
         self.ctl.run_background()
         self.updates.start()
         self.commander.start()
-        if self.start_hidden:
-            self.window.events.loaded += lambda: self._tell_shown(False)
+        self.window.events.loaded += lambda: self._tell_shown(self.shown)      # okno sa načíta znova pri zmene jazyka
         webview.start(gui="edgechromium", private_mode=False, http_port=free_port(),
                       storage_path=str(core.HOME / "webview"), icon=str(icon.ICO_PATH))
 

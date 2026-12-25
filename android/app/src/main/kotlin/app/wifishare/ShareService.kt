@@ -42,11 +42,14 @@ class ShareService : Service() {
         private var startedAt = 0L
         private var shownAt = 0L
 
+        /** Po zmene jazyka: názvy kanálov v nastaveniach Androidu. */
+        fun renamed(c: Context) { manager(c) }
+
         private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).apply {
-            createNotificationChannel(NotificationChannel("share", "Zdieľanie", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-            createNotificationChannel(NotificationChannel("text", "Prijaté texty", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
-            createNotificationChannel(NotificationChannel("backup", "Zálohovanie fotiek", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
-            createNotificationChannel(NotificationChannel("ask", "Otázky", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+            createNotificationChannel(NotificationChannel("share", tr("Zdieľanie"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            createNotificationChannel(NotificationChannel("text", tr("Prijaté texty"), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+            createNotificationChannel(NotificationChannel("backup", tr("Zálohovanie fotiek"), NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+            createNotificationChannel(NotificationChannel("ask", tr("Otázky"), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
         }
 
         private fun open(c: Context) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
@@ -66,18 +69,18 @@ class ShareService : Service() {
         private fun words(u: Ui): Pair<String, String> {
             val t = u.transfers.filter { it.state == TState.RUNNING }
             val title = when (u.status) {
-                Status.ON -> if (u.netName != null) "Zdieľam v sieti ${u.netName}" else "Zdieľam v tejto Wi-Fi"
-                Status.OFFLINE -> "Čakám na Wi-Fi"
-                Status.NEW, Status.DENIED -> "Tu nezdieľam"
-                Status.ERROR -> "Zdieľanie sa nedá spustiť"
-                else -> if (t.isEmpty() && u.backup.manual) "Zálohujem fotky" else "Prenášam súbory"
+                Status.ON -> if (u.netName != null) tr("Zdieľam v sieti {0}", u.netName) else tr("Zdieľam v tejto Wi-Fi")
+                Status.OFFLINE -> tr("Čakám na Wi-Fi")
+                Status.NEW, Status.DENIED -> tr("Tu nezdieľam")
+                Status.ERROR -> tr("Zdieľanie sa nedá spustiť")
+                else -> if (t.isEmpty() && u.backup.manual) tr("Zálohujem fotky") else tr("Prenášam súbory")
             }
             val busy = u.devices.firstOrNull { it.active }
             val text = when {
                 busy != null -> "${busy.name}: ${busy.sub}"
                 t.isNotEmpty() -> t[0].name
-                u.backup.manual -> (if (u.armed) "Zálohujem fotky, " else "") + "${u.backup.at} z ${u.backup.total}"
-                u.status == Status.ON -> u.devices.filter { it.online }.joinToString { it.name }.ifEmpty { "Zatiaľ nikto" }
+                u.backup.manual -> (if (u.armed) tr("Zálohujem fotky, ") else "") + tr("{0} z {1}", u.backup.at, u.backup.total)
+                u.status == Status.ON -> u.devices.filter { it.online }.joinToString { it.name }.ifEmpty { tr("Zatiaľ nikto") }
                 else -> ""
             }
             return APP to if (text.isEmpty()) title else "$title. $text"
@@ -88,7 +91,7 @@ class ShareService : Service() {
             val (title, text) = words(u)
             return Notification.Builder(c, "share").setSmallIcon(R.drawable.ic_note).setContentTitle(title).setContentText(text)
                 .setContentIntent(open(c)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE)
-                .setColor(0xff4169e1.toInt()).addAction(button(c, if (u.armed) "Vypnúť" else "Zrušiť", send(c, "stop", 1)))
+                .setColor(0xff4169e1.toInt()).addAction(button(c, if (u.armed) tr("Vypnúť") else tr("Zrušiť"), send(c, "stop", 1)))
                 .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }.build()
         }
 
@@ -111,30 +114,30 @@ class ShareService : Service() {
         }
 
         fun askNetwork(c: Context, name: String?, net: Long) {
-            manager(c).notify(2, Notification.Builder(c, "ask").setSmallIcon(R.drawable.ic_note).setContentTitle("Nová sieť")
-                .setContentText(if (name != null) "Chceš zdieľať aj v sieti $name?" else "Chceš zdieľať aj v tejto Wi-Fi?")
+            manager(c).notify(2, Notification.Builder(c, "ask").setSmallIcon(R.drawable.ic_note).setContentTitle(tr("Nová sieť"))
+                .setContentText(if (name != null) tr("Chceš zdieľať aj v sieti {0}?", name) else tr("Chceš zdieľať aj v tejto Wi-Fi?"))
                 .setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt())
-                .addAction(button(c, "Zdieľať tu", send(c, "allow", 2, net), locked = true)).addAction(button(c, "Tu nie", send(c, "deny", 3, net))).build())
+                .addAction(button(c, tr("Zdieľať tu"), send(c, "allow", 2, net), locked = true)).addAction(button(c, tr("Tu nie"), send(c, "deny", 3, net))).build())
         }
         fun cancelAsk(c: Context) = manager(c).cancel(2)
 
         /** Kód sa v notifikácii neukazuje, porovnáva sa až v appke. */
         fun askPair(c: Context, name: String) {
-            manager(c).notify(3, Notification.Builder(c, "ask").setSmallIcon(R.drawable.ic_note).setContentTitle("$name sa chce prepojiť")
-                .setContentText("Otvor $APP a porovnaj kód").setContentIntent(open(c)).setAutoCancel(true).setTimeoutAfter(60_000).setColor(0xff4169e1.toInt()).build())
+            manager(c).notify(3, Notification.Builder(c, "ask").setSmallIcon(R.drawable.ic_note).setContentTitle(tr("{0} sa chce prepojiť", name))
+                .setContentText(tr("Otvor {0} a porovnaj kód", APP)).setContentIntent(open(c)).setAutoCancel(true).setTimeoutAfter(60_000).setColor(0xff4169e1.toInt()).build())
         }
         fun cancelPair(c: Context) = manager(c).cancel(3)
 
         /** Samotný text tu nie je, môže byť súkromný a notifikáciu vidno aj na zamknutej obrazovke. */
         fun tellNote(c: Context, name: String) {
-            manager(c).notify(4, Notification.Builder(c, "text").setSmallIcon(R.drawable.ic_note).setContentTitle("$name ti posiela text")
-                .setContentText("Otvor $APP a uvidíš ho").setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
+            manager(c).notify(4, Notification.Builder(c, "text").setSmallIcon(R.drawable.ic_note).setContentTitle(tr("{0} ti posiela text", name))
+                .setContentText(tr("Otvor {0} a uvidíš ho", APP)).setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
         }
         fun cancelNote(c: Context) = manager(c).cancel(4)
 
         /** Záloha stojí a bez zásahu sa nepohne. */
         fun tellBackup(c: Context, text: String) {
-            manager(c).notify(5, Notification.Builder(c, "backup").setSmallIcon(R.drawable.ic_note).setContentTitle("Zálohovanie fotiek").setContentText(text)
+            manager(c).notify(5, Notification.Builder(c, "backup").setSmallIcon(R.drawable.ic_note).setContentTitle(tr("Zálohovanie fotiek")).setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open(c)).setAutoCancel(true).setColor(0xff4169e1.toInt()).build())
         }
         fun cancelBackup(c: Context) = manager(c).cancel(5)

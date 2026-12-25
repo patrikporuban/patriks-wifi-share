@@ -209,13 +209,14 @@
   .net { background: var(--part); border-radius: 8px; margin-bottom: 8px; } .net .head { padding: 10px 14px; }
   .net .body { padding-top: 0; } .net .rules { margin: 12px 0 0; }
   .rule { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .rule span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  select { font: inherit; font-size: 13px; color: var(--text); background: var(--well); border: 0; border-radius: 5px; padding: 5px 6px; width: 168px; color-scheme: dark; }
+  select { font: inherit; font-size: 13px; color: var(--text); background: var(--well); border: 0; border-radius: 5px; padding: 5px 6px; width: 184px; color-scheme: dark; }
   .ownnote { font-size: 13px; color: var(--soft); margin-top: 8px; }
 
   /* vzhľad */
   .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 14px; }
   .themes button { padding: 12px 6px 8px; border-radius: 8px; text-align: center; font-size: 13px; color: #ececee; border: 2px solid transparent; } .themes svg { margin: 0 auto 6px; }
   .themes button[aria-checked=true], .bgs button[aria-checked=true] { border-color: #ececee; }
+  .langs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 10px; } .langs button { background: var(--part); border-radius: 6px; padding: 6px 2px; text-align: center; font-size: 13px; border: 2px solid transparent; } .langs button[aria-checked=true] { border-color: #ececee; }
   .bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; } .bgs button { background: var(--part); border-radius: 6px; padding: 6px 2px; text-align: center; font-size: 13px; border: 2px solid transparent; }
 
   /* spojenie: káble dobehnú ku konektoru, ten zapadne, potom pokračujú k zariadeniam */
@@ -279,6 +280,7 @@
   <h3>Farby</h3><div class="themes" id="themeList" role="radiogroup" aria-label="Farby"></div>
   <h3>Pozadie</h3><div class="bgs" id="bgList" role="radiogroup" aria-label="Pozadie"></div>
   <div class="line"><div><b class="wrap">Rovnaký vzhľad na prepojených zariadeniach</b><span class="sub wrap">Farby, pozadie a zvuky zmeníš na jednom, prevezmú ich všetky</span></div><button class="sw" id="shareLook" role="switch" aria-label="Rovnaký vzhľad na prepojených zariadeniach"></button></div>
+  <h3>Jazyk</h3><div class="langs" id="langList" role="radiogroup" aria-label="Jazyk"></div>
   <h3>Sieť</h3>
   <div class="line"><div><b>Vyhľadávanie v sieti</b><span class="sub wrap">Zariadenia s appkou sa nájdu samy cez mDNS. Keď ho vypneš, nebudeš v sieti vidno ani ty a adresu treba zadať ručne.</span></div><button class="sw" id="disc" role="switch" aria-label="Vyhľadávanie v sieti"></button></div>
   <h3>Zariadenia bez appky</h3>
@@ -305,13 +307,14 @@
 <div class="aim" id="aim" hidden></div>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="lang.js"></script>
 <script src="space.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 // Názvy zariadení, priečinkov a súborov prichádzajú z cudzích zariadení: znaky, ktoré menia smer textu, preč.
 const esc = (s) => String(s ?? "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const MODES = { read: ["Iba čítať", "Čítať"], upload: ["Čítať a nahrávať nové", "Nahrávať"], full: ["Čítať, nahrávať aj mazať", "Všetko"] };
-const THEMES = JSON.parse($("themes").textContent), BGS = { none: "Žiadne", dots: "Body", waves: "Vlny", veil: "Závoj" };
+const MODES = { read: [_("Iba čítať"), _("Čítať")], upload: [_("Čítať a nahrávať nové"), _("Nahrávať")], full: [_("Čítať, nahrávať aj mazať"), _("Všetko")] };
+const THEMES = JSON.parse($("themes").textContent), BGS = { none: _("Žiadne"), dots: _("Body"), waves: _("Vlny"), veil: _("Závoj") };
 const PLUG = (l, r) => `<svg width="38" height="38" viewBox="0 0 64 64"><path fill="${l}" d="M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z"/><path fill="${r}" d="M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z"/></svg>`;
 const CARDS_MAX = 5;                       // viac priečinkov = nízke riadky a zväzok káblov
 const SVG = "http://www.w3.org/2000/svg";
@@ -330,43 +333,43 @@ function put(el, html) {
   if (key) [...el.querySelectorAll("[data-key]")].find((n) => n.dataset.key === key)?.focus();
 }
 
-const num = (v, d = 0) => v.toLocaleString("sk", { maximumFractionDigits: d });
+const num = (v, d = 0) => v.toLocaleString(LOC, { maximumFractionDigits: d });
 function size(b) { let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return `${num(b, i && b < 10 ? 1 : 0)} ${["B", "kB", "MB", "GB", "TB"][i]}`; }
-const files = (n) => `${num(n)} ${n === 1 ? "súbor" : n > 1 && n < 5 ? "súbory" : "súborov"}`;
+const files = (n) => plural(n, num(n), "files");
 const eta = (s) => (s < 60 ? `${Math.max(1, Math.ceil(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${num(s / 3600, 1)} h`);
 const percent = (t) => (t.state === "done" ? 100 : t.bytes ? Math.min(99, Math.floor(t.bytes_done * 100 / t.bytes)) : 0);
 const base = (p) => String(p ?? "").split(/[\\/]/).pop();
 const KINDS = { windows: "Windows", android: "Android" };
 const WHY = {
-  unpaired: "Druhé zariadenie ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova.", denied: "Druhé zariadenie to nedovoľuje", notfound: "Už tam nie je",
-  exists: "Súbor s týmto názvom tam už je", badpath: "Tento názov sa tu nedá použiť", busy: "Zariadenie je zaneprázdnené, skús to o chvíľu", io: "Čítanie alebo zápis zlyhal", nospace: "Nie je dosť miesta",
-  changed: "Súbor sa medzitým zmenil", timeout: "Zariadenie neodpovedá", offline: "Zariadenie nie je dostupné", off: "Zdieľanie je vypnuté", gone: "Zariadenie už v sieti nie je",
-  unsupported: "Druhé zariadenie to nevie, aktualizuj na ňom appku",
-  nofiles: "Tieto súbory sa poslať nedajú", toomany: "Naraz je to priveľa súborov, pošli celý priečinok", nofolder: "Toto zariadenie nezdieľa žiadny priečinok, ktorý prijíma súbory",
-  nolocal: "Priečinok v tomto počítači sa nenašiel", overlap: "Tento priečinok už patrí do inej synchronizácie", ownfolder: "V tomto priečinku má svoje údaje táto appka, vyber iný",
-  notpc: "Synchronizovať sa dá len s počítačom s Windows", nopair: "Táto synchronizácia už neexistuje", noversions: "Zatiaľ tu žiadne staršie verzie nie sú",
-  empty: "Napíš najprv text", toolong: "Text je pridlhý, pošli ho ako súbor", noclip: "V schránke nie je text", clipboard: "Schránku práve používa iný program, skús to znova", sendto: "Položku v Prieskumníkovi sa nepodarilo zmeniť",
-  badaddress: "Napíš adresu v tvare 192.168.0.12", outside: "Táto adresa nie je v tvojej sieti", self: "Toto je adresa tohto počítača",
+  unpaired: _("Druhé zariadenie ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova."), denied: _("Druhé zariadenie to nedovoľuje"), notfound: _("Už tam nie je"),
+  exists: _("Súbor s týmto názvom tam už je"), badpath: _("Tento názov sa tu nedá použiť"), busy: _("Zariadenie je zaneprázdnené, skús to o chvíľu"), io: _("Čítanie alebo zápis zlyhal"), nospace: _("Nie je dosť miesta"),
+  changed: _("Súbor sa medzitým zmenil"), timeout: _("Zariadenie neodpovedá"), offline: _("Zariadenie nie je dostupné"), off: _("Zdieľanie je vypnuté"), gone: _("Zariadenie už v sieti nie je"),
+  unsupported: _("Druhé zariadenie to nevie, aktualizuj na ňom appku"),
+  nofiles: _("Tieto súbory sa poslať nedajú"), toomany: _("Naraz je to priveľa súborov, pošli celý priečinok"), nofolder: _("Toto zariadenie nezdieľa žiadny priečinok, ktorý prijíma súbory"),
+  nolocal: _("Priečinok v tomto počítači sa nenašiel"), overlap: _("Tento priečinok už patrí do inej synchronizácie"), ownfolder: _("V tomto priečinku má svoje údaje táto appka, vyber iný"),
+  notpc: _("Synchronizovať sa dá len s počítačom s Windows"), nopair: _("Táto synchronizácia už neexistuje"), noversions: _("Zatiaľ tu žiadne staršie verzie nie sú"),
+  empty: _("Napíš najprv text"), toolong: _("Text je pridlhý, pošli ho ako súbor"), noclip: _("V schránke nie je text"), clipboard: _("Schránku práve používa iný program, skús to znova"), sendto: _("Položku v Prieskumníkovi sa nepodarilo zmeniť"),
+  badaddress: _("Napíš adresu v tvare 192.168.0.12"), outside: _("Táto adresa nie je v tvojej sieti"), self: _("Toto je adresa tohto počítača"),
 };
-const why = (code) => (Object.hasOwn(WHY, code) ? WHY[code] : "Nepodarilo sa to, skús to znova");
+const why = (code) => (Object.hasOwn(WHY, code) ? WHY[code] : _("Nepodarilo sa to, skús to znova"));
 
 /* ---------- vykreslenie ---------- */
 function shareHtml(sh, i, tight) {
   const open = sh.path === openPath, [long, short] = MODES[sh.mode];
-  const sub = !sh.exists ? (tight && !open ? "Chýba" : "Priečinok sa nenašiel") : !sh.enabled ? "Vypnutý" : tight && !open ? short : long;
+  const sub = !sh.exists ? (tight && !open ? _("Chýba") : _("Priečinok sa nenašiel")) : !sh.enabled ? _("Vypnutý") : tight && !open ? short : long;
   const head = `<button class="head" data-key="h${i}" data-openshare="${i}" aria-expanded="${open}"><b>${esc(sh.name)}</b><span class="sub ${sh.exists ? "" : "bad"}">${sub}</span></button>`;
-  const body = !open ? "" : `<div class="body">
+  const body = !open ? "" : T`<div class="body">
       <input data-name="${i}" value="${esc(sh.name)}" maxlength="60" spellcheck="false" aria-label="Názov pre druhý počítač">
       <div class="path">${esc(sh.path)}</div>
       <div role="radiogroup" aria-label="Čo smie druhý počítač">${Object.entries(MODES).map(([m, [l]]) => `<button class="opt" role="radio" data-key="m${i}${m}" style="--c:var(--${m === "read" ? "read" : "write"})" aria-checked="${sh.mode === m}" data-i="${i}" data-mode="${m}"><i></i>${l}</button>`).join("")}</div>
-      ${sh.own ? `<div class="ownnote">Platí len v sieti ${esc(state.here)}</div>` : ""}
-      <div class="acts"><button data-key="t${i}" data-toggle="${i}">${sh.enabled ? "Vypnúť" : "Zapnúť"}</button><button data-key="o${i}" data-open="${i}">Otvoriť</button><button class="rm" data-remove="${i}">Odobrať</button></div></div>`;
+      ${sh.own ? T`<div class="ownnote">Platí len v sieti ${esc(state.here)}</div>` : ""}
+      <div class="acts"><button data-key="t${i}" data-toggle="${i}">${sh.enabled ? _("Vypnúť") : _("Zapnúť")}</button><button data-key="o${i}" data-open="${i}">Otvoriť</button><button class="rm" data-remove="${i}">Odobrať</button></div></div>`;
   return `<div class="part ${open ? "open" : ""} ${sh.enabled && sh.exists ? "" : "dim"}" data-share="${i}">${head}${body}</div>`;
 }
 
 // Pravá strana: prepojené zariadenia (aj keď tu nie sú) a tie, čo sú práve pripojené cez FTP.
 const partly = (t) => t.errors.length > 0 && t.errors.every(([p]) => p);        // zlyhali len niektoré súbory
-const broke = (t) => (partly(t) ? "Časť sa nepreniesla" : "Prenos sa prerušil");
+const broke = (t) => (partly(t) ? _("Časť sa nepreniesla") : _("Prenos sa prerušil"));
 function rowsOf(s) {
   const peers = s.paired.map((p) => {
     const c = s.devices.find((d) => d.fast && d.fp === p.fp), all = s.transfers.filter((t) => t.fp === p.fp), mine = all.find((t) => t.state === "running");
@@ -377,52 +380,52 @@ function rowsOf(s) {
   return [...peers.filter((p) => p.online), ...ftp, ...peers.filter((p) => !p.online)];
 }
 function doing(d, short) {
-  if (d.mine) return short ? `${percent(d.mine)} %` : `${d.mine.direction === "up" ? "Posielam" : "Sťahujem"} ${percent(d.mine)} %, ${base(d.mine.name)}`;
-  if (d.active) { const verb = d.direction === "up" ? "Nahráva" : "Sťahuje", pct = d.percent != null && d.percent < 100 ? `${d.percent} %` : ""; return short ? pct || verb : `${verb} ${d.file}${pct && ", " + pct}`; }
-  if (d.broken && short) return partly(d.broken) ? "Neúplné" : "Prerušené"; if (d.broken) return broke(d.broken);
-  if (!d.online) return "Offline";
-  return d.file && !short ? `Naposledy ${d.file}` : d.fast ? "Online" : short ? "Cez FTP" : "Pripojené cez FTP";
+  if (d.mine) return short ? `${percent(d.mine)} %` : `${d.mine.direction === "up" ? _("Posielam") : _("Sťahujem")} ${percent(d.mine)} %, ${base(d.mine.name)}`;
+  if (d.active) { const verb = d.direction === "up" ? _("Nahráva") : _("Sťahuje"), pct = d.percent != null && d.percent < 100 ? `${d.percent} %` : ""; return short ? pct || verb : `${verb} ${d.file}${pct && ", " + pct}`; }
+  if (d.broken && short) return partly(d.broken) ? _("Neúplné") : _("Prerušené"); if (d.broken) return broke(d.broken);
+  if (!d.online) return _("Offline");
+  return d.file && !short ? T`Naposledy ${d.file}` : d.fast ? _("Online") : short ? _("Cez FTP") : _("Pripojené cez FTP");
 }
 function deviceHtml(d, i, tight) {
   const bad = d.broken && !d.active ? "bad" : "";
   return `<div class="part ${d.online ? "" : "dim"}" data-dev="${i}">${d.fast
     ? `<button class="head" data-key="d${esc(d.key)}" data-peer="${esc(d.key)}"><b>${esc(d.name)}</b><span class="sub ${bad}">${esc(doing(d, tight))}</span></button>`
     : renaming === d.ip
-    ? `<div class="head"><input data-rename="${esc(d.ip)}" value="${esc(d.name)}" maxlength="40" spellcheck="false" aria-label="Názov zariadenia"><span class="sub">${esc(d.ip)}</span></div>`
-    : `<button class="head" data-key="d${esc(d.key)}" data-renamedev="${esc(d.ip)}" title="${esc(d.ip)}, kliknutím premenuješ"><b>${esc(d.name)}</b><span class="sub">${esc(doing(d, tight))}</span></button>`}</div>`;
+    ? T`<div class="head"><input data-rename="${esc(d.ip)}" value="${esc(d.name)}" maxlength="40" spellcheck="false" aria-label="Názov zariadenia"><span class="sub">${esc(d.ip)}</span></div>`
+    : T`<button class="head" data-key="d${esc(d.key)}" data-renamedev="${esc(d.ip)}" title="${esc(d.ip)}, kliknutím premenuješ"><b>${esc(d.name)}</b><span class="sub">${esc(doing(d, tight))}</span></button>`}</div>`;
 }
 function devicesHtml(s, live, tight) {
   let out = rows.map((d, i) => deviceHtml(d, i, tight)).join("");
   if (!live) return out;
   const found = s.nearby;
   if (!rows.length && !found.length) out += s.fast.running
-    ? `<div class="note"><b>Zatiaľ nikto</b>${s.discover ? "Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu." : "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne."}${s.url ? `<div style="margin-top:10px">${s.ftp_plain ? "Bez appky napíš do Prieskumníka:" : "Bez appky sa pripoj cez FileZillu alebo WinSCP:"}</div><span class="copy" style="margin-top:0">${esc(s.url)}</span>` : ""}</div>`
-    : `<div class="note"><b>Zatiaľ nikto</b>${s.ftp_plain ? "Na druhom počítači otvor Prieskumníka a do riadka s adresou napíš:" : "Na druhom počítači sa pripoj cez FileZillu alebo WinSCP:"}<span class="copy">${esc(s.url)}</span></div>`;
-  if (found.length) out += `<div class="found"><span>Nájdené v sieti</span>${found.map((d) => `<button data-key="f${esc(d.id)}" data-pair="${esc(d.id)}" aria-label="Prepojiť so zariadením ${esc(d.name)}"><b>${esc(d.name)}</b><i>Prepojiť</i></button>`).join("")}</div>`;
-  if (s.fast.running) out += `<div class="aside"><button data-key="manual" data-manual>Zadať adresu ručne</button>${s.fast.qr ? `<br><button data-key="qr" data-qr>Ukázať QR kód</button>` : ""}</div>`;
+    ? T`<div class="note"><b>Zatiaľ nikto</b>${s.discover ? _("Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu.") : _("Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne.")}${s.url ? `<div style="margin-top:10px">${s.ftp_plain ? _("Bez appky napíš do Prieskumníka:") : _("Bez appky sa pripoj cez FileZillu alebo WinSCP:")}</div><span class="copy" style="margin-top:0">${esc(s.url)}</span>` : ""}</div>`
+    : T`<div class="note"><b>Zatiaľ nikto</b>${s.ftp_plain ? _("Na druhom počítači otvor Prieskumníka a do riadka s adresou napíš:") : _("Na druhom počítači sa pripoj cez FileZillu alebo WinSCP:")}<span class="copy">${esc(s.url)}</span></div>`;
+  if (found.length) out += T`<div class="found"><span>Nájdené v sieti</span>${found.map((d) => T`<button data-key="f${esc(d.id)}" data-pair="${esc(d.id)}" aria-label="Prepojiť so zariadením ${esc(d.name)}"><b>${esc(d.name)}</b><i>Prepojiť</i></button>`).join("")}</div>`;
+  if (s.fast.running) out += T`<div class="aside"><button data-key="manual" data-manual>Zadať adresu ručne</button>${s.fast.qr ? T`<br><button data-key="qr" data-qr>Ukázať QR kód</button>` : ""}</div>`;
   else if (s.fast.error) out += `<div class="aside">${esc(s.fast.error)}</div>`;
   return out;
 }
 
 function sayHtml(s) {
   const net = s.current?.name;
-  if (s.status === "on") return `<b>${esc(s.network)}</b><span>Kliknutím na konektor rozpojíš</span>`;
-  if (s.status === "off") return `<b>Rozpojené</b><span>Kliknutím na konektor zapneš zdieľanie</span>`;
-  if (s.status === "offline") return `<b>Bez siete</b><span>Zdieľanie sa spustí, keď sa pripojíš do svojej siete</span>`;
+  if (s.status === "on") return T`<b>${esc(s.network)}</b><span>Kliknutím na konektor rozpojíš</span>`;
+  if (s.status === "off") return T`<b>Rozpojené</b><span>Kliknutím na konektor zapneš zdieľanie</span>`;
+  if (s.status === "offline") return T`<b>Bez siete</b><span>Zdieľanie sa spustí, keď sa pripojíš do svojej siete</span>`;
   if (s.status === "paused" && s.current?.new) return askTrust
-    ? `<b>Je táto sieť tvoja?</b><span>Kto je v sieti ${esc(net)}, môže sa skúsiť prihlásiť k tvojim priečinkom. V cudzej sieti nezdieľaj.</span><div class="row"><button class="btn go" data-allow="1">Áno, je moja</button><button class="btn" data-trustno>Späť</button></div>`
-    : `<b>Nová sieť</b><span>Chceš zdieľať aj v sieti ${esc(net)}?</span><div class="row"><button class="btn" data-trustask>Zdieľať tu</button><button class="btn" data-allow="0">Tu nikdy</button></div>`;
-  if (s.status === "paused") return `<b>Tu nezdieľam</b><span>Sieť ${esc(net)} máš označenú ako cudziu</span><div class="row"><button class="btn" data-panel="net">Zmeniť</button></div>`;
-  if (s.status === "error") return `<b>Nedá sa spustiť</b><span>${esc(s.message)}</span>`;
-  return `<b>Spájam</b><span>Chvíľu počkaj</span>`;
+    ? T`<b>Je táto sieť tvoja?</b><span>Kto je v sieti ${esc(net)}, môže sa skúsiť prihlásiť k tvojim priečinkom. V cudzej sieti nezdieľaj.</span><div class="row"><button class="btn go" data-allow="1">Áno, je moja</button><button class="btn" data-trustno>Späť</button></div>`
+    : T`<b>Nová sieť</b><span>Chceš zdieľať aj v sieti ${esc(net)}?</span><div class="row"><button class="btn" data-trustask>Zdieľať tu</button><button class="btn" data-allow="0">Tu nikdy</button></div>`;
+  if (s.status === "paused") return T`<b>Tu nezdieľam</b><span>Sieť ${esc(net)} máš označenú ako cudziu</span><div class="row"><button class="btn" data-panel="net">Zmeniť</button></div>`;
+  if (s.status === "error") return T`<b>Nedá sa spustiť</b><span>${esc(s.message)}</span>`;
+  return T`<b>Spájam</b><span>Chvíľu počkaj</span>`;
 }
 
 function netHtml(n, i, s) {
   const open = n.name === openNet, own = Object.keys(n.folders).length;
-  const what = !n.allow ? "Nikdy tu nezdieľam" : own ? `Zdieľam, vlastné nastavenie: ${own} z ${s.shares.length}` : "Zdieľam ako všade";
-  return `<div class="net"><button class="head" data-key="n${i}" data-opennet="${i}" aria-expanded="${open}"><b>${esc(n.name)}${n.connected ? " (pripojená)" : ""}</b><span class="sub">${what}</span></button>${!open ? "" : `<div class="body">
+  const what = !n.allow ? _("Nikdy tu nezdieľam") : own ? T`Zdieľam, vlastné nastavenie: ${own} z ${s.shares.length}` : _("Zdieľam ako všade");
+  return `<div class="net"><button class="head" data-key="n${i}" data-opennet="${i}" aria-expanded="${open}"><b>${esc(n.name)}${n.connected ? _(" (pripojená)") : ""}</b><span class="sub">${what}</span></button>${!open ? "" : T`<div class="body">
     <div role="radiogroup" aria-label="Zdieľanie v sieti"><button class="opt" role="radio" style="--c:var(--read)" data-key="na${i}" data-netallow="${i}" aria-checked="${n.allow}"><i></i>Moja sieť, zdieľať</button><button class="opt" role="radio" style="--c:var(--read)" data-key="nb${i}" data-netdeny="${i}" aria-checked="${!n.allow}"><i></i>Cudzia sieť, nikdy nezdieľať</button></div>
-    ${n.allow && s.shares.length ? `<div class="rules">${s.shares.map((sh, k) => `<label class="rule"><span>${esc(sh.name)}</span><select data-key="s${i}-${k}" data-netrule="${i}" data-k="${k}">${[["", "Ako všade"], ["read", MODES.read[0]], ["upload", MODES.upload[0]], ["full", MODES.full[0]], ["off", "Nezdieľať"]].map(([v, l]) => `<option value="${v}" ${(n.folders[sh.path] || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
+    ${n.allow && s.shares.length ? `<div class="rules">${s.shares.map((sh, k) => `<label class="rule"><span>${esc(sh.name)}</span><select data-key="s${i}-${k}" data-netrule="${i}" data-k="${k}">${[["", _("Ako všade")], ["read", MODES.read[0]], ["upload", MODES.upload[0]], ["full", MODES.full[0]], ["off", _("Nezdieľať")]].map(([v, l]) => `<option value="${v}" ${(n.folders[sh.path] || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`).join("")}</div>` : ""}
     <div class="acts"><button class="rm" data-forget="${i}">Zabudnúť sieť</button></div></div>`}</div>`;
 }
 
@@ -448,7 +451,7 @@ function render(s) {
 
   $("shares").classList.toggle("tight", tight);
   put($("shares"), s.shares.length ? s.shares.map((sh, i) => shareHtml(sh, i, tight)).join("")
-    : `<div class="note"><b>Čo chceš zdieľať?</b>Pridaj prvý priečinok. Druhý počítač uvidí len to, čo je tu.<div style="margin-top:12px"><button class="btn go" data-add>Pridať priečinok</button></div></div>`);
+    : T`<div class="note"><b>Čo chceš zdieľať?</b>Pridaj prvý priečinok. Druhý počítač uvidí len to, čo je tu.<div style="margin-top:12px"><button class="btn go" data-add>Pridať priečinok</button></div></div>`);
   rows = rowsOf(s);
   const many = rows.length > CARDS_MAX;
   $("devices").classList.toggle("tight", many);
@@ -471,27 +474,28 @@ function render(s) {
 
   // nastavenia a aktivita
   $("auto").setAttribute("aria-checked", s.autostart);
-  $("fw").hidden = s.firewall; $("fwSub").textContent = s.firewall ? "Povolený pre zariadenia v tvojej sieti" : "Bez neho sa druhý počítač nepripojí";
+  $("fw").hidden = s.firewall; $("fwSub").textContent = s.firewall ? _("Povolený pre zariadenia v tvojej sieti") : _("Bez neho sa druhý počítač nepripojí");
   $("sendTo").setAttribute("aria-checked", !!s.send_to); $("newVer").setAttribute("aria-checked", !!s.update_notice);
-  $("news").hidden = $("verNew").hidden = !s.update; $("verNewText").textContent = s.update ? `Vyšla verzia ${s.update}` : ""; put($("news"), s.update ? `Vyšla verzia ${esc(s.update)}. <button data-key="news" data-release>Otvoriť stránku</button>` : "");
-  $("ver").textContent = s.version ? `Verzia ${s.version}` : "Vývojová verzia";
+  $("news").hidden = $("verNew").hidden = !s.update; $("verNewText").textContent = s.update ? T`Vyšla verzia ${s.update}` : ""; put($("news"), s.update ? T`Vyšla verzia ${esc(s.update)}. <button data-key="news" data-release>Otvoriť stránku</button>` : "");
+  $("ver").textContent = s.version ? T`Verzia ${s.version}` : _("Vývojová verzia");
   for (const [id, v] of [["fName", s.device_name], ["fUser", s.username], ["fPass", s.password], ["fPort", s.port]]) if (document.activeElement !== $(id)) $(id).value = v;
-  put($("nets"), s.networks.map((n, i) => netHtml(n, i, s)).join("") || `<div class="note">Zatiaľ žiadna. Keď sa pripojíš do novej siete, opýtam sa, či v nej chceš zdieľať, a odpoveď si zapamätám.</div>`);
-  $("nameSub").textContent = "Takto ťa vidia ostatné zariadenia" + (s.fast.address ? `. Adresa je ${s.fast.address}` : "");
+  put($("nets"), s.networks.map((n, i) => netHtml(n, i, s)).join("") || T`<div class="note">Zatiaľ žiadna. Keď sa pripojíš do novej siete, opýtam sa, či v nej chceš zdieľať, a odpoveď si zapamätám.</div>`);
+  $("nameSub").textContent = _("Takto ťa vidia ostatné zariadenia") + (s.fast.address ? T`. Adresa je ${s.fast.address}` : "");
   $("snd").setAttribute("aria-checked", s.sounds);
   $("shareLook").setAttribute("aria-checked", s.share_look);
   $("ftp").setAttribute("aria-checked", s.ftp);
   $("disc").setAttribute("aria-checked", s.discover);
   $("ftpPlain").setAttribute("aria-checked", s.ftp_plain);
-  $("ftpSub").textContent = s.ftp_error || (s.ftp_plain ? "Šifrovane aj nešifrovane, podľa programu na druhej strane" : "Šifrovane, napríklad cez FileZillu alebo WinSCP"); $("ftpSub").classList.toggle("bad", !!s.ftp_error);
-  put($("themeList"), Object.entries(THEMES).map(([id, t]) => `<button role="radio" data-key="th${id}" data-theme="${id}" aria-checked="${s.theme === id}" style="background:${t.bg}">${PLUG(t.read, t.write)}${t.name}</button>`).join(""));
+  $("ftpSub").textContent = s.ftp_error || (s.ftp_plain ? _("Šifrovane aj nešifrovane, podľa programu na druhej strane") : _("Šifrovane, napríklad cez FileZillu alebo WinSCP")); $("ftpSub").classList.toggle("bad", !!s.ftp_error);
+  put($("themeList"), Object.entries(THEMES).map(([id, t]) => `<button role="radio" data-key="th${id}" data-theme="${id}" aria-checked="${s.theme === id}" style="background:${t.bg}">${PLUG(t.read, t.write)}${_(t.name)}</button>`).join(""));
+  put($("langList"), Object.entries({ sk: "Slovenčina", en: "English", cs: "Čeština" }).map(([id, l]) => `<button role="radio" data-key="la${id}" data-lang="${id}" lang="${id}" aria-checked="${LANG === id}">${l}</button>`).join(""));
   put($("bgList"), Object.entries(BGS).map(([id, l]) => `<button role="radio" data-key="bg${id}" data-bg="${id}" aria-checked="${s.background === id}">${l}</button>`).join(""));
   const deep = Space.show(!!s.view3d);
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-checked", (b.dataset.view === "3") === deep));
   if (deep) { Space.sync(s, rows, THEMES[s.theme] || THEMES.royal); put($("more3"), more3Html(s, live)); }
   renderShare(deep);
   Backdrop.set(deep ? "none" : s.background, live);
-  put($("log"), s.activity.map((a) => `<time>${a.t}</time><span class="${a.kind === "blocked" ? "blocked" : ""}">${esc(a.text)}</span>`).join("") || `<span style="grid-column:1/-1">Keď sa niekto pripojí alebo prenesie súbor, uvidíš to tu.</span>`);
+  put($("log"), s.activity.map((a) => `<time>${a.t}</time><span class="${a.kind === "blocked" ? "blocked" : ""}">${esc(a.text)}</span>`).join("") || T`<span style="grid-column:1/-1">Keď sa niekto pripojí alebo prenesie súbor, uvidíš to tu.</span>`);
   const now = renderMoves(s) > 0 || !!s.pairing || !!qr || (s.sync || []).some((p) => p.state === "running");
   Drag.paint();
   drawWires();
@@ -506,37 +510,37 @@ function renderShare(deep) {
   $("shareName").textContent = state.shares[i].name; put($("shareBox"), shareHtml(state.shares[i], i, false));
 }
 function more3Html(s, live) {
-  if (!s.shares.length) return `<button data-key="add3" data-add>Pridať prvý priečinok</button>`;
+  if (!s.shares.length) return T`<button data-key="add3" data-add>Pridať prvý priečinok</button>`;
   if (!live || !s.fast.running) return "";
   const none = !rows.length && !s.nearby.length;
-  return `${none ? `<span>${s.discover ? "Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu." : "Vyhľadávanie v sieti je vypnuté."}</span>` : ""}<button data-key="manual3" data-manual>Zadať adresu ručne</button>${s.fast.qr ? ` &nbsp; <button data-key="qr3" data-qr>Ukázať QR kód</button>` : ""}`;
+  return T`${none ? `<span>${s.discover ? _("Otvor Patrik's WiFi Share na druhom zariadení a objaví sa tu.") : _("Vyhľadávanie v sieti je vypnuté.")}</span>` : ""}<button data-key="manual3" data-manual>Zadať adresu ručne</button>${s.fast.qr ? T` &nbsp; <button data-key="qr3" data-qr>Ukázať QR kód</button>` : ""}`;
 }
 
 function showPass() {
   $("pass").textContent = passShown && state ? state.password : "••••••••";
   $("slash").style.display = passShown ? "none" : "";
-  const b = $("showPass"), l = passShown ? "Skryť heslo" : "Zobraziť heslo"; b.title = l; b.setAttribute("aria-label", l); b.setAttribute("aria-pressed", passShown);
+  const b = $("showPass"), l = passShown ? _("Skryť heslo") : _("Zobraziť heslo"); b.title = l; b.setAttribute("aria-label", l); b.setAttribute("aria-pressed", passShown);
 }
 function setPass(on) { passShown = on; clearTimeout(passTimer); if (on) passTimer = setTimeout(() => setPass(false), 15000); showPass(); }
 
 /* ---------- prepájanie ---------- */
 const FAILED = {
-  rejected: ["Kód sa nepotvrdil", "Na jednom zo zariadení niekto vybral Nie. Nič sa neprepojilo."],
-  timeout: ["Čas vypršal", "Na potvrdenie kódu je minúta. Skús to znova."],
-  busy: ["Zariadenie je zaneprázdnené", "Práve sa prepája s iným zariadením alebo čaká po odmietnutí. Skús to o pol minúty."],
+  rejected: [_("Kód sa nepotvrdil"), _("Na jednom zo zariadení niekto vybral Nie. Nič sa neprepojilo.")],
+  timeout: [_("Čas vypršal"), _("Na potvrdenie kódu je minúta. Skús to znova.")],
+  busy: [_("Zariadenie je zaneprázdnené"), _("Práve sa prepája s iným zariadením alebo čaká po odmietnutí. Skús to o pol minúty.")],
 };
 function pairHtml(p) {
   const who = esc(p.name), code = `<div class="code ${p.state === "waiting" ? "wait" : ""}">${esc(p.code)}</div>`;
-  if (p.state === "compare") return `<h2 id="pairTitle">${p.incoming ? `${who} sa chce prepojiť` : `Prepojiť so zariadením ${who}`}</h2>${code}<p>Vidíš na oboch zariadeniach rovnaký kód?</p><p class="soft">Prepojené zariadenie uvidí priečinky, ktoré zdieľaš.</p><div class="row"><button class="btn" data-pairok>Áno, je rovnaký</button><button class="btn" data-pairno>Nie</button></div>`;
-  if (p.state === "waiting") return `<h2 id="pairTitle">Čakám na druhé zariadenie</h2>${code}<p class="soft">Potvrď rovnaký kód aj na zariadení ${who}.</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
-  if (p.state === "failed") { const [title, text] = Object.hasOwn(FAILED, p.error) ? FAILED[p.error] : ["Nepodarilo sa pripojiť", "Skontroluj, či je na druhom zariadení zapnuté zdieľanie a či ste v rovnakej sieti."];
-    return `<h2 id="pairTitle">${title}</h2><p class="soft">${text}</p><div class="row">${!p.incoming && lastPair ? `<button class="btn" data-pairagain>Skúsiť znova</button>` : ""}<button class="btn" data-pairclose>Zavrieť</button></div>`; }
-  return `<h2 id="pairTitle">Pripájam sa</h2><p class="soft">${who}</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
+  if (p.state === "compare") return T`<h2 id="pairTitle">${p.incoming ? T`${who} sa chce prepojiť` : T`Prepojiť so zariadením ${who}`}</h2>${code}<p>Vidíš na oboch zariadeniach rovnaký kód?</p><p class="soft">Prepojené zariadenie uvidí priečinky, ktoré zdieľaš.</p><div class="row"><button class="btn" data-pairok>Áno, je rovnaký</button><button class="btn" data-pairno>Nie</button></div>`;
+  if (p.state === "waiting") return T`<h2 id="pairTitle">Čakám na druhé zariadenie</h2>${code}<p class="soft">Potvrď rovnaký kód aj na zariadení ${who}.</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
+  if (p.state === "failed") { const [title, text] = Object.hasOwn(FAILED, p.error) ? FAILED[p.error] : [_("Nepodarilo sa pripojiť"), _("Skontroluj, či je na druhom zariadení zapnuté zdieľanie a či ste v rovnakej sieti.")];
+    return T`<h2 id="pairTitle">${title}</h2><p class="soft">${text}</p><div class="row">${!p.incoming && lastPair ? T`<button class="btn" data-pairagain>Skúsiť znova</button>` : ""}<button class="btn" data-pairclose>Zavrieť</button></div>`; }
+  return T`<h2 id="pairTitle">Pripájam sa</h2><p class="soft">${who}</p><div class="row"><button class="btn" data-pairno>Zrušiť</button></div>`;
 }
-const manualHtml = (s) => `<h2 id="pairTitle">Zadať adresu ručne</h2><p class="soft">Pre siete, v ktorých sa zariadenia nevidia. Adresu nájdeš na druhom zariadení v nastaveniach appky.</p>
+const manualHtml = (s) => T`<h2 id="pairTitle">Zadať adresu ručne</h2><p class="soft">Pre siete, v ktorých sa zariadenia nevidia. Adresu nájdeš na druhom zariadení v nastaveniach appky.</p>
   <input id="manAddr" placeholder="192.168.0.12" inputmode="decimal" maxlength="21" spellcheck="false" autocomplete="off" aria-label="Adresa druhého zariadenia" aria-describedby="manErr"><p class="err" id="manErr" role="alert"></p>
   <div class="row"><button class="btn go" data-manualgo>Pripojiť</button><button class="btn" data-manualclose>Zrušiť</button></div>`;
-const qrHtml = () => `<h2 id="pairTitle">Naskenuj kód druhým zariadením</h2><p class="soft">Otvor na ňom Patrik's WiFi Share a vyber skenovanie QR kódu.</p>
+const qrHtml = () => T`<h2 id="pairTitle">Naskenuj kód druhým zariadením</h2><p class="soft">Otvor na ňom Patrik's WiFi Share a vyber skenovanie QR kódu.</p>
   <div class="qr" role="img" aria-label="QR kód na prepojenie">${qr.svg}</div><p class="soft" id="qrLeft"></p><div class="row"><button class="btn" data-qrclose>Zavrieť</button></div>`;
 async function showQr() {
   if (qr || picking) return;
@@ -550,18 +554,18 @@ async function showQr() {
 }
 function tickQr() {
   const left = Math.ceil((qr.until - performance.now()) / 1000);
-  if (left <= 0) { closeQr(); return toast("Kód vypršal, daj si ukázať nový"); }
-  if ($("qrLeft")) $("qrLeft").textContent = `Platí ešte ${left} s`;
+  if (left <= 0) { closeQr(); return toast(_("Kód vypršal, daj si ukázať nový")); }
+  if ($("qrLeft")) $("qrLeft").textContent = T`Platí ešte ${left} s`;
 }
 function closeQr() { if (!qr) return; clearInterval(qr.timer); qr = null; qrEnd = api.qr_stop(); if (state) renderPair({ ...state, qr: null }); }
 function renderPair(s, added) {
   const dlg = $("pair"), p = s.pairing;
-  if (qr && s.qr?.state === "paired" && performance.now() > qr.from + 300) { toast(`${s.qr.name} je prepojené`); wasPairing = false; return closeQr(); }
-  if (qr && !p && s.qr?.state === "dead" && performance.now() > qr.from + 300) { toast("Kód už neplatí, môžeš si dať ukázať nový"); return closeQr(); }
+  if (qr && s.qr?.state === "paired" && performance.now() > qr.from + 300) { toast(T`${s.qr.name} je prepojené`); wasPairing = false; return closeQr(); }
+  if (qr && !p && s.qr?.state === "dead" && performance.now() > qr.from + 300) { toast(_("Kód už neplatí, môžeš si dať ukázať nový")); return closeQr(); }
   if (qr && !p && !s.qr && performance.now() > qr.from + 1500) return closeQr();       // jadro ho zrušilo, napríklad sa vyplo zdieľanie
   if (qr && p) { clearInterval(qr.timer); qr = null; qrEnd = api.qr_stop(); }                // niekto sa prepája kódom z číslic, ten sa musí porovnať
   if (p) { manual = false; if (dlg.contains(document.activeElement) && document.activeElement.tagName === "INPUT") document.activeElement.blur(); }
-  if (wasPairing && !p && added) toast(`${added.name} je prepojené`);
+  if (wasPairing && !p && added) toast(T`${added.name} je prepojené`);
   wasPairing = !!p;
   if (!p && !manual && !qr) { if (dlg.open) dlg.close(); dlg._html = null; return; }
   const before = dlg._html;
@@ -600,7 +604,7 @@ async function browse(path, keep) {
   if (peer !== p || p.seq !== n) return;
   if (r.error) p.error = r.error;
   else {
-    p.items = r.items.sort((a, b) => !!b.dir - !!a.dir || a.name.localeCompare(b.name, "sk", { numeric: true }));
+    p.items = r.items.sort((a, b) => !!b.dir - !!a.dir || a.name.localeCompare(b.name, LOC, { numeric: true }));
     if (!path) p.modes = new Map(r.items.map((x) => [x.name, x.mode]));
   }
   renderPeer();
@@ -677,17 +681,17 @@ const Thumbs = (() => {
 })();
 
 /* ---------- posielanie súborov: pustené do okna alebo z Prieskumníka ---------- */
-const nameOf = (fp) => state.paired.find((d) => d.fp === fp)?.name || "Zariadenie";
+const nameOf = (fp) => state.paired.find((d) => d.fp === fp)?.name || _("Zariadenie");
 const onlineNow = (fp) => state.fast.running && !!rows.find((d) => d.fast && d.key === fp)?.online;
 const writable = (m) => m === "upload" || m === "full";
 async function inboxes(fp) {                 // zdieľané priečinky, ktoré prijímajú súbory
   const r = await api.browse(fp, "").catch(() => ({ error: "io" }));
-  return r.error ? r : { list: r.items.filter((x) => x.dir && writable(x.mode)).map((x) => x.name).sort((a, b) => a.localeCompare(b, "sk", { numeric: true })) };
+  return r.error ? r : { list: r.items.filter((x) => x.dir && writable(x.mode)).map((x) => x.name).sort((a, b) => a.localeCompare(b, LOC, { numeric: true })) };
 }
-const parcelText = (p) => (p.count > 1 ? `${p.names[0]} a ďalšie: ${num(p.count - 1)}` : p.names[0]);
+const parcelText = (p) => (p.count > 1 ? T`${p.names[0]} a ďalšie: ${num(p.count - 1)}` : p.names[0]);
 async function deliver(parcel, fp, folder) {
   const asked = sending?.parcel.id === parcel.id, off = () => asked && sending?.parcel.id !== parcel.id;      // off: výber medzitým niekto zavrel, nič sa nepošle
-  const say = (code) => { if (sending?.parcel.id === parcel.id) { sending.busy = false; sending.error = why(code); renderSend(state); } else { toast(code === "offline" ? `${nameOf(fp)} je offline` : why(code)); api.drop_parcel(parcel.id); } };
+  const say = (code) => { if (sending?.parcel.id === parcel.id) { sending.busy = false; sending.error = why(code); renderSend(state); } else { toast(code === "offline" ? T`${nameOf(fp)} je offline` : why(code)); api.drop_parcel(parcel.id); } };
   if (!onlineNow(fp)) return say("offline");
   if (sending) { sending.busy = true; sending.error = null; renderSend(state); }
   if (!folder) {
@@ -701,21 +705,21 @@ async function deliver(parcel, fp, folder) {
   const r = await api.send_parcel(parcel.id, fp, folder).catch(() => ({ error: "io" }));
   if (r.error) return off() ? undefined : say(r.error);
   if (!off()) sending = null;
-  toast(`Posielam na zariadenie ${nameOf(fp)}, priečinok ${leaf(folder)}`); await pull(); renderSend(state);
+  toast(T`Posielam na zariadenie ${nameOf(fp)}, priečinok ${leaf(folder)}`); await pull(); renderSend(state);
 }
 function sendHtml(s) {
   const q = sending, what = `<p class="soft">${esc(parcelText(q.parcel))}</p>`, err = `<p class="err" role="alert">${esc(q.error || "")}</p>`;
   if (q.folders) {
     const last = s.last_folder?.[q.fp];
-    return `<h2 id="sendTitle">Do ktorého priečinka?</h2><p class="soft">${esc(nameOf(q.fp))}: ${esc(parcelText(q.parcel))}</p><div class="picks">${q.folders.map((n, i) => `<button data-key="sf${i}" data-sendfolder="${i}" ${n === last ? "data-last" : ""}><b>${esc(n)}</b>${n === last ? "<span>Naposledy</span>" : ""}</button>`).join("")}</div>${err}
-      <div class="row">${q.asked ? `<button class="btn" data-sendback>Späť</button>` : ""}<button class="btn" data-sendclose>Zrušiť</button></div>`;
+    return T`<h2 id="sendTitle">Do ktorého priečinka?</h2><p class="soft">${esc(nameOf(q.fp))}: ${esc(parcelText(q.parcel))}</p><div class="picks">${q.folders.map((n, i) => `<button data-key="sf${i}" data-sendfolder="${i}" ${n === last ? "data-last" : ""}><b>${esc(n)}</b>${n === last ? "<span>Naposledy</span>" : ""}</button>`).join("")}</div>${err}
+      <div class="row">${q.asked ? T`<button class="btn" data-sendback>Späť</button>` : ""}<button class="btn" data-sendclose>Zrušiť</button></div>`;
   }
   const list = rows.filter((d) => d.fast);
-  const body = s.status === "off" ? `<p style="margin-top:16px">Zdieľanie je vypnuté. Zapni ho a vyber zariadenie.</p><div class="row"><button class="btn go" data-sendon>Zapnúť zdieľanie</button><button class="btn" data-sendclose>Zrušiť</button></div>`
-    : !list.length ? `<p style="margin-top:16px">Zatiaľ nemáš prepojené žiadne zariadenie.</p>`
-    : !s.fast.running ? `<p style="margin-top:16px">V tejto sieti teraz nezdieľam, preto sa nedá ani poslať.</p>`
-    : `<div class="picks">${list.map((d) => `<button data-key="sd${esc(d.key)}" data-senddev="${esc(d.key)}" aria-disabled="${!d.online}"><b>${esc(d.name)}</b><span>${d.online ? "Online" : "Offline"}</span></button>`).join("")}</div>`;
-  return `<h2 id="sendTitle">Kam poslať?</h2>${what}${body}${s.status === "off" ? "" : `${err}<div class="row"><button class="btn" data-sendclose>Zrušiť</button></div>`}`;
+  const body = s.status === "off" ? T`<p style="margin-top:16px">Zdieľanie je vypnuté. Zapni ho a vyber zariadenie.</p><div class="row"><button class="btn go" data-sendon>Zapnúť zdieľanie</button><button class="btn" data-sendclose>Zrušiť</button></div>`
+    : !list.length ? T`<p style="margin-top:16px">Zatiaľ nemáš prepojené žiadne zariadenie.</p>`
+    : !s.fast.running ? T`<p style="margin-top:16px">V tejto sieti teraz nezdieľam, preto sa nedá ani poslať.</p>`
+    : `<div class="picks">${list.map((d) => `<button data-key="sd${esc(d.key)}" data-senddev="${esc(d.key)}" aria-disabled="${!d.online}"><b>${esc(d.name)}</b><span>${d.online ? _("Online") : _("Offline")}</span></button>`).join("")}</div>`;
+  return T`<h2 id="sendTitle">Kam poslať?</h2>${what}${body}${s.status === "off" ? "" : T`${err}<div class="row"><button class="btn" data-sendclose>Zrušiť</button></div>`}`;
 }
 function renderSend(s) {
   const dlg = $("send"), fresh = s.parcel?.id || null;
@@ -744,14 +748,14 @@ const Drag = (() => {
     const tag = el?.closest(".tag[data-peer]"); return (tag && rows.find((d) => d.key === tag.dataset.peer)) || null;
   }
   const here = (d) => (peer?.fp === d.key && !peer.error && peer.path && writable(peer.modes.get(peer.path.split("/")[0])) ? peer.path : null);
-  function refusal(d) { return !d.fast ? `${d.name} je pripojené len cez FTP, poslať sa tam nedá` : !onlineNow(d.key) ? `${d.name} je offline` : null; }
+  function refusal(d) { return !d.fast ? T`${d.name} je pripojené len cez FTP, poslať sa tam nedá` : !onlineNow(d.key) ? T`${d.name} je offline` : null; }
   function text() {
-    if (!row) return "Pusti súbory na zariadenie, ktorému ich chceš poslať";
+    if (!row) return _("Pusti súbory na zariadenie, ktorému ich chceš poslať");
     const no = refusal(row); if (no) return no;
-    const open = here(row), r = roots.get(row.key), base = `Poslať na zariadenie ${row.name}`;
-    if (open) return `${base}, priečinok ${leaf(open)}`;
+    const open = here(row), r = roots.get(row.key), base = T`Poslať na zariadenie ${row.name}`;
+    if (open) return T`${base}, priečinok ${leaf(open)}`;
     if (!r || r.error) return base;
-    return !r.list.length ? `${row.name} nezdieľa žiadny priečinok, ktorý prijíma súbory` : r.list.length === 1 ? `${base}, priečinok ${r.list[0]}` : `${base}, priečinok vyberieš potom`;
+    return !r.list.length ? T`${row.name} nezdieľa žiadny priečinok, ktorý prijíma súbory` : r.list.length === 1 ? T`${base}, priečinok ${r.list[0]}` : T`${base}, priečinok vyberieš potom`;
   }
   function paint() {
     if (!over) return;
@@ -795,59 +799,60 @@ const Drag = (() => {
 /* ---------- synchronizácia ---------- */
 let syncOpen = null, syncList = null, syncLeave = null, syncMore = null, syncDlg = null, syncAt = 0;       // syncDlg: { kind: "new" | "plan" }
 const SYNC_WHY = {
-  local_missing: "Priečinok v tomto počítači sa nenašiel. Ak je na inom disku, pripoj ho.", remote_missing: "Priečinok na druhom počítači sa nenašiel. Môže byť premenovaný alebo sa už nezdieľa.",
-  denied: "Priečinok na druhom počítači sa nedá meniť. Nastav mu tam Čítať, nahrávať aj mazať.", unpaired: "Počítače už nie sú prepojené. Prepoj ich znova a synchronizácia bude pokračovať.",
-  mismatch: "Na adrese druhého počítača je iné zariadenie", nospace: "Na jednom z počítačov nie je dosť miesta", toomany: "V priečinku je priveľa súborov, vyber menší", io: "Čítanie alebo zápis zlyhal, o chvíľu to skúsim znova",
+  local_missing: _("Priečinok v tomto počítači sa nenašiel. Ak je na inom disku, pripoj ho."), remote_missing: _("Priečinok na druhom počítači sa nenašiel. Môže byť premenovaný alebo sa už nezdieľa."),
+  denied: _("Priečinok na druhom počítači sa nedá meniť. Nastav mu tam Čítať, nahrávať aj mazať."), unpaired: _("Počítače už nie sú prepojené. Prepoj ich znova a synchronizácia bude pokračovať."),
+  mismatch: _("Na adrese druhého počítača je iné zariadenie"), nospace: _("Na jednom z počítačov nie je dosť miesta"), toomany: _("V priečinku je priveľa súborov, vyber menší"), io: _("Čítanie alebo zápis zlyhal, o chvíľu to skúsim znova"),
 };
-const SYNC_ITEM = { exists: "Názov je už obsadený alebo sa líši len veľkosťou písmen", link: "Odkazy na iné miesto sa neprenášajú", badpath: "Názov sa nedá použiť alebo je priečinok priveľmi vnorený", busy: "Má ho otvorený iný program", denied: "Nie je k nemu prístup", io: "Čítanie alebo zápis zlyhal" };
-const syncWhy = (code) => (Object.hasOwn(SYNC_WHY, code) ? SYNC_WHY[code] : "Nepodarilo sa to, o chvíľu to skúsim znova");
+const SYNC_ITEM = { exists: _("Názov je už obsadený alebo sa líši len veľkosťou písmen"), link: _("Odkazy na iné miesto sa neprenášajú"), badpath: _("Názov sa nedá použiť alebo je priečinok priveľmi vnorený"), busy: _("Má ho otvorený iný program"), denied: _("Nie je k nemu prístup"), io: _("Čítanie alebo zápis zlyhal") };
+const syncWhy = (code) => (Object.hasOwn(SYNC_WHY, code) ? SYNC_WHY[code] : _("Nepodarilo sa to, o chvíľu to skúsim znova"));
 const itemWhy = (code) => (Object.hasOwn(SYNC_ITEM, code) ? SYNC_ITEM[code] : why(code));
 const PLAN_WHY = {
-  many: () => "Naraz sa má zmazať alebo prepísať veľa súborov.",
-  empty_local: () => "Priečinok v tomto počítači je prázdny, hoci naposledy v ňom súbory boli.", empty_remote: (n) => `Priečinok na počítači ${n} je prázdny, hoci naposledy v ňom súbory boli.`,
-  other_local: () => "Priečinok v tomto počítači nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok.", other_remote: (n) => `Priečinok na počítači ${n} nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok.`,
+  many: () => _("Naraz sa má zmazať alebo prepísať veľa súborov."),
+  empty_local: () => _("Priečinok v tomto počítači je prázdny, hoci naposledy v ňom súbory boli."), empty_remote: (n) => T`Priečinok na počítači ${n} je prázdny, hoci naposledy v ňom súbory boli.`,
+  other_local: () => _("Priečinok v tomto počítači nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok."), other_remote: (n) => T`Priečinok na počítači ${n} nie je ten, ktorý sa synchronizoval naposledy. Môže to byť iný disk alebo nový priečinok.`,
 };
-const planWhy = (code, name) => (Object.hasOwn(PLAN_WHY, code) ? PLAN_WHY[code](name) : "Tieto zmeny treba potvrdiť.");
+const planWhy = (code, name) => (Object.hasOwn(PLAN_WHY, code) ? PLAN_WHY[code](name) : _("Tieto zmeny treba potvrdiť."));
 const folderOf = (path) => base(String(path).replace(/[\\/]+$/, "")) || path;
 function when(sec, now = new Date()) {
-  const d = new Date(sec * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), ago = Math.round((day(now) - day(d)) / 864e5), time = d.toLocaleTimeString("sk", { hour: "numeric", minute: "2-digit" });
-  return `${ago === 0 ? "dnes" : ago === 1 ? "včera" : `${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`}`} o ${time}`;
+  const d = new Date(sec * 1000), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()), ago = Math.round((day(now) - day(d)) / 864e5), time = d.toLocaleTimeString(LOC, { hour: "numeric", minute: "2-digit" });
+  const date = LANG === "en" ? d.toLocaleDateString(LOC, { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }) : `${d.getDate()}. ${d.getMonth() + 1}.${d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+  return T`${ago === 0 ? _("dnes") : ago === 1 ? _("včera") : date} o ${time}`;
 }
 // Stav jedného páru slovami; druhá hodnota hovorí, či je to chyba.
 function syncText(p, s) {
-  if (p.state === "paused") return ["Pozastavené", false];
-  if (p.state === "waiting") return ["Čaká na potvrdenie", false];
-  if (!s.fast.running) return [s.status === "off" ? "Čaká, zdieľanie je vypnuté" : s.status === "offline" ? "Čaká na pripojenie k sieti" : "Čaká, v tejto sieti nezdieľam", false];
-  if (p.state === "running") return [p.total ? `Synchronizujem ${num(Math.min(p.done + 1, p.total))} z ${num(p.total)}` : "Porovnávam priečinky", false];
-  if (p.state === "offline") return [`Čaká, ${p.code === "timeout" ? "druhý počítač neodpovedá" : "druhý počítač nie je dostupný"}`, false];
+  if (p.state === "paused") return [_("Pozastavené"), false];
+  if (p.state === "waiting") return [_("Čaká na potvrdenie"), false];
+  if (!s.fast.running) return [s.status === "off" ? _("Čaká, zdieľanie je vypnuté") : s.status === "offline" ? _("Čaká na pripojenie k sieti") : _("Čaká, v tejto sieti nezdieľam"), false];
+  if (p.state === "running") return [p.total ? T`Synchronizujem ${num(Math.min(p.done + 1, p.total))} z ${num(p.total)}` : _("Porovnávam priečinky"), false];
+  if (p.state === "offline") return [T`Čaká, ${p.code === "timeout" ? _("druhý počítač neodpovedá") : _("druhý počítač nie je dostupný")}`, false];
   if (p.state === "error") return [syncWhy(p.code), true];
-  return [p.last ? (p.problems ? `Zosynchronizované, vynechané: ${num(p.problems)}` : "Zosynchronizované") : "Porovnávam priečinky", false];
+  return [p.last ? (p.problems ? T`Zosynchronizované, vynechané: ${num(p.problems)}` : _("Zosynchronizované")) : _("Porovnávam priečinky"), false];
 }
 function syncHtml(p, s) {
   const open = p.id === syncOpen, id = esc(p.id), name = esc(p.name), [text, bad] = syncText(p, s);
   const head = `<button class="head" data-key="y${id}" data-syncopen="${id}" aria-expanded="${open}"><b>${esc(folderOf(p.local))}</b><span class="sub wrap ${bad ? "bad" : ""}">${open ? "" : `${name}. `}${esc(text)}</span></button>`;
   if (!open) return `<div class="net">${head}</div>`;
   const b = (act, label, cls = "") => `<button class="${cls}" data-key="y${act}${id}" data-syncact="${act}" data-id="${id}">${label}</button>`;
-  const r = p.recent || {}, did = [["up", "poslané"], ["down", "prijaté"], ["deleted", "zmazané"], ["conflicts", "v dvoch verziách"]].filter(([k]) => r[k]).map(([k, l]) => `${l} ${num(r[k])}`).join(", ");
+  const r = p.recent || {}, did = [["up", _("poslané")], ["down", _("prijaté")], ["deleted", _("zmazané")], ["conflicts", _("v dvoch verziách")]].filter(([k]) => r[k]).map(([k, l]) => `${l} ${num(r[k])}`).join(", ");
   const more = syncList?.id === p.id ? syncList : null;
   const odd = (kind, count, label, note, row) => (!count ? "" : `<div class="odd"><button data-key="y${kind}${id}" data-syncmore="${kind}" aria-expanded="${syncMore === kind}">${label}: ${num(count)}</button>${syncMore !== kind ? "" : `<span class="sub">${note}</span><ul tabindex="0" aria-label="${label}">${(more?.[kind] || []).map(row).join("")}</ul>`}</div>`);
-  return `<div class="net">${head}<div class="body">
-    ${p.state === "waiting" ? `<button class="btn go ask" data-key="yplan${id}" data-syncplan="${id}">Pozrieť zmeny</button>` : ""}
-    <dl><dt>V tomto počítači</dt><dd>${esc(p.local)}</dd><dt>${name}</dt><dd>${esc(p.remote.split("/").join(" / "))}</dd><dt>Naposledy</dt><dd>${p.last ? when(p.last) + (did ? `, ${did}` : "") : "Ešte neprebehla"}</dd></dl>
-    ${odd("problems", p.problems, "Vynechané", "Tieto súbory a priečinky sa neprenášajú, ostali tak, ako boli.", ([path, code]) => `<li>${esc(path)}<span class="sub">${esc(itemWhy(code))}</span></li>`)}
-    ${odd("conflicts", p.conflicts, "V dvoch verziách", "Súbor sa zmenil na oboch počítačoch. Novšia verzia má pôvodný názov, druhá je vedľa nej ako obyčajný súbor.", (c) => `<li>${esc(c.copy)}<span class="sub">${when(c.at)}</span></li>`)}
-    ${syncLeave === p.id ? `<div class="rmtext">Súbory aj staršie verzie ostanú na oboch počítačoch. Len sa prestanú synchronizovať.</div><div class="acts">${b("stay", "Späť")}${b("remove", "Zrušiť synchronizáciu", "rm")}</div>`
-    : `<div class="acts">${p.state === "paused" ? b("resume", "Pokračovať") : (p.state === "waiting" ? "" : b("now", "Synchronizovať teraz")) + b("pause", "Pozastaviť")}${b("open", "Otvoriť priečinok")}${b("versions", "Staršie verzie")}${b("leave", "Zrušiť", "rm")}</div>`}</div></div>`;
+  return T`<div class="net">${head}<div class="body">
+    ${p.state === "waiting" ? T`<button class="btn go ask" data-key="yplan${id}" data-syncplan="${id}">Pozrieť zmeny</button>` : ""}
+    <dl><dt>V tomto počítači</dt><dd>${esc(p.local)}</dd><dt>${name}</dt><dd>${esc(p.remote.split("/").join(" / "))}</dd><dt>Naposledy</dt><dd>${p.last ? when(p.last) + (did ? `, ${did}` : "") : _("Ešte neprebehla")}</dd></dl>
+    ${odd("problems", p.problems, _("Vynechané"), _("Tieto súbory a priečinky sa neprenášajú, ostali tak, ako boli."), ([path, code]) => `<li>${esc(path)}<span class="sub">${esc(itemWhy(code))}</span></li>`)}
+    ${odd("conflicts", p.conflicts, _("V dvoch verziách"), _("Súbor sa zmenil na oboch počítačoch. Novšia verzia má pôvodný názov, druhá je vedľa nej ako obyčajný súbor."), (c) => `<li>${esc(c.copy)}<span class="sub">${when(c.at)}</span></li>`)}
+    ${syncLeave === p.id ? T`<div class="rmtext">Súbory aj staršie verzie ostanú na oboch počítačoch. Len sa prestanú synchronizovať.</div><div class="acts">${b("stay", _("Späť"))}${b("remove", _("Zrušiť synchronizáciu"), "rm")}</div>`
+    : `<div class="acts">${p.state === "paused" ? b("resume", _("Pokračovať")) : (p.state === "waiting" ? "" : b("now", _("Synchronizovať teraz"))) + b("pause", _("Pozastaviť"))}${b("open", _("Otvoriť priečinok"))}${b("versions", _("Staršie verzie"))}${b("leave", LANG === "en" ? _("Odobrať") : _("Zrušiť"), "rm")}</div>`}</div></div>`;
 }
 function renderSync(s) {
   const list = s.sync || [], ask = list.filter((p) => p.state === "waiting"), run = s.fast.running && list.find((p) => p.state === "running"), bad = s.fast.running && list.find((p) => p.state === "error"), btn = $("syncBtn");
   btn.hidden = !s.can_sync; btn.classList.toggle("ask", !!ask.length); btn.classList.toggle("bad", !ask.length && !!bad);
-  $("syncSay").textContent = ask.length ? "Synchronizácia čaká na teba" : bad ? "Synchronizácia sa zastavila" : run?.total ? syncText(run, s)[0] : "Synchronizácia";
+  $("syncSay").textContent = ask.length ? _("Synchronizácia čaká na teba") : bad ? _("Synchronizácia sa zastavila") : run?.total ? syncText(run, s)[0] : _("Synchronizácia");
   if (!list.some((p) => p.id === syncOpen)) { syncOpen = syncLeave = syncMore = null; if (list.length === 1) syncOpen = list[0].id; }
   if ($("panel-sync").classList.contains("show")) {
-    put($("syncBox"), (list.length ? `<div class="pairs">${list.map((p) => syncHtml(p, s)).join("")}</div>` : `<div class="note" style="margin-top:0"><b>Rovnaký priečinok na dvoch počítačoch</b>Čo zmeníš v priečinku na jednom, zmení sa samo aj na druhom. Funguje to medzi počítačmi s Windows, kým sú oba v tvojej sieti.<div style="height:14px"></div></div>`)
-      + `<button class="btn ${list.length ? "" : "go"}" data-key="ynew" data-syncnew>Nová synchronizácia</button>`
-      + `<div class="note" style="margin-top:22px"><b>Fotky z telefónu</b>Zálohujú sa samy, zapneš to v telefóne: Nastavenia, Zálohovať fotky. Tu len niektorému priečinku nastav Čítať a nahrávať nové.</div>`);
+    put($("syncBox"), (list.length ? `<div class="pairs">${list.map((p) => syncHtml(p, s)).join("")}</div>` : T`<div class="note" style="margin-top:0"><b>Rovnaký priečinok na dvoch počítačoch</b>Čo zmeníš v priečinku na jednom, zmení sa samo aj na druhom. Funguje to medzi počítačmi s Windows, kým sú oba v tvojej sieti.<div style="height:14px"></div></div>`)
+      + T`<button class="btn ${list.length ? "" : "go"}" data-key="ynew" data-syncnew>Nová synchronizácia</button>`
+      + T`<div class="note" style="margin-top:22px"><b>Fotky z telefónu</b>Zálohujú sa samy, zapneš to v telefóne: Nastavenia, Zálohovať fotky. Tu len niektorému priečinku nastav Čítať a nahrávať nové.</div>`);
     const p = list.find((x) => x.id === syncOpen), sig = p && syncMore ? [p.id, p.last, p.problems, p.conflicts].join() : null;
     if (sig && syncList?.sig !== sig) { syncList = { ...(syncList?.id === p.id ? syncList : {}), id: p.id, sig }; api.sync_detail(p.id).then((r) => { if (syncList?.sig === sig && !r.error) { Object.assign(syncList, r); renderSync(state); } }).catch(() => {}); }
   }
@@ -868,50 +873,50 @@ async function syncBrowse(fp, path) {
   const q = syncDlg, n = ++q.seq; Object.assign(q, { fp, path, items: null, chosen: false, error: null }); renderSyncDlg(state);
   const r = await api.browse(fp, path).catch(() => ({ error: "io" }));
   if (syncDlg !== q || q.seq !== n) return;
-  if (r.error) q.error = why(r.error); else q.items = r.items.filter((x) => x.dir && (path || x.mode === "full")).map((x) => x.name).sort((a, b) => a.localeCompare(b, "sk", { numeric: true }));
+  if (r.error) q.error = why(r.error); else q.items = r.items.filter((x) => x.dir && (path || x.mode === "full")).map((x) => x.name).sort((a, b) => a.localeCompare(b, LOC, { numeric: true }));
   renderSyncDlg(state);
 }
 async function openPlan(id, changed) {
-  const q = syncDlg = { kind: "plan", id, plan: null, busy: false, error: changed ? "Medzitým sa zmenili ďalšie súbory. Toto je nový zoznam." : null };
+  const q = syncDlg = { kind: "plan", id, plan: null, busy: false, error: changed ? _("Medzitým sa zmenili ďalšie súbory. Toto je nový zoznam.") : null };
   const r = await api.sync_detail(id).catch(() => ({ error: "io" }));
   if (syncDlg !== q) return;
-  if (r.error || !r.plan) { closeSync(); return toast(r.error ? why(r.error) : "Už netreba nič potvrdiť"); }
+  if (r.error || !r.plan) { closeSync(); return toast(r.error ? why(r.error) : _("Už netreba nič potvrdiť")); }
   q.plan = r.plan; renderSyncDlg(state);
 }
 function closeSync() { syncDlg = null; renderSyncDlg(state); }
 function newHtml(q, s) {
-  const err = `<p class="err" role="alert">${esc(q.error || "")}</p>`, cancel = `<button class="btn" data-syncclose>Zrušiť</button>`;
+  const err = `<p class="err" role="alert">${esc(q.error || "")}</p>`, cancel = T`<button class="btn" data-syncclose>Zrušiť</button>`;
   if (!q.fp) {
     const list = rows.filter((d) => d.fast && s.paired.find((x) => x.fp === d.key)?.kind === "windows");
-    const body = !s.fast.running ? `<p class="none">${s.status === "off" ? "Zdieľanie je vypnuté. Zapni ho a skús to znova." : "V tejto sieti teraz nezdieľam. Skús to vo svojej sieti."}</p>`
-      : !list.length ? `<p class="none">Zatiaľ nie je prepojený žiadny počítač s Windows. Fotky z telefónu zálohuje appka v telefóne: Nastavenia, Zálohovať fotky.</p>`
-      : `<div class="picks">${list.map((d) => `<button data-key="qd${esc(d.key)}" data-qdev="${esc(d.key)}" aria-disabled="${!d.online}"><b>${esc(d.name)}</b><span>${d.online ? "Online" : "Offline"}</span></button>`).join("")}</div>`;
-    return `<h2 id="syncTitle">S ktorým počítačom?</h2>${body}${err}<div class="row">${cancel}</div>`;
+    const body = !s.fast.running ? `<p class="none">${s.status === "off" ? _("Zdieľanie je vypnuté. Zapni ho a skús to znova.") : _("V tejto sieti teraz nezdieľam. Skús to vo svojej sieti.")}</p>`
+      : !list.length ? T`<p class="none">Zatiaľ nie je prepojený žiadny počítač s Windows. Fotky z telefónu zálohuje appka v telefóne: Nastavenia, Zálohovať fotky.</p>`
+      : `<div class="picks">${list.map((d) => `<button data-key="qd${esc(d.key)}" data-qdev="${esc(d.key)}" aria-disabled="${!d.online}"><b>${esc(d.name)}</b><span>${d.online ? _("Online") : _("Offline")}</span></button>`).join("")}</div>`;
+    return T`<h2 id="syncTitle">S ktorým počítačom?</h2>${body}${err}<div class="row">${cancel}</div>`;
   }
   const name = esc(nameOf(q.fp)), way = esc(q.path.split("/").join(" / "));
   if (!q.chosen) {
-    const body = q.error ? "" : !q.items ? `<p class="soft none">Načítavam</p>` : q.items.length ? `<div class="picks">${q.items.map((n, i) => `<button data-key="qf${i}" data-qfolder="${i}"><b>${esc(n)}</b></button>`).join("")}</div>`
-      : `<p class="none ${q.path ? "soft" : ""}">${q.path ? "Ďalšie priečinky v ňom nie sú." : `${name} nezdieľa žiadny priečinok, ktorý sa dá meniť. Otvor na ňom Patrik's WiFi Share, klikni na zdieľaný priečinok a vyber ${MODES.full[0]}.`}</p>`;
-    return `<h2 id="syncTitle">Ktorý priečinok na počítači ${name}?</h2>${q.path ? `<p class="where">${way}</p>` : ""}${body}${err}
-      <div class="row">${q.path && !q.error ? `<button class="btn go" data-key="quse" data-quse>Vybrať tento</button>` : ""}${q.error ? `<button class="btn" data-key="qagain" data-qagain>Skúsiť znova</button>` : ""}<button class="btn" data-key="qback" data-qback>Späť</button>${cancel}</div>`;
+    const body = q.error ? "" : !q.items ? T`<p class="soft none">Načítavam</p>` : q.items.length ? `<div class="picks">${q.items.map((n, i) => `<button data-key="qf${i}" data-qfolder="${i}"><b>${esc(n)}</b></button>`).join("")}</div>`
+      : `<p class="none ${q.path ? "soft" : ""}">${q.path ? _("Ďalšie priečinky v ňom nie sú.") : T`${name} nezdieľa žiadny priečinok, ktorý sa dá meniť. Otvor na ňom Patrik's WiFi Share, klikni na zdieľaný priečinok a vyber ${MODES.full[0]}.`}</p>`;
+    return T`<h2 id="syncTitle">Ktorý priečinok na počítači ${name}?</h2>${q.path ? `<p class="where">${way}</p>` : ""}${body}${err}
+      <div class="row">${q.path && !q.error ? T`<button class="btn go" data-key="quse" data-quse>Vybrať tento</button>` : ""}${q.error ? T`<button class="btn" data-key="qagain" data-qagain>Skúsiť znova</button>` : ""}<button class="btn" data-key="qback" data-qback>Späť</button>${cancel}</div>`;
   }
-  return `<h2 id="syncTitle">Nová synchronizácia</h2>
-    <div class="ends"><div><div><span>V tomto počítači</span><b>${q.picked ? esc(q.picked.path) : "Zatiaľ nevybraný"}</b></div><button class="btn" data-key="qlocal" data-qlocal>${q.picked ? "Zmeniť" : "Vybrať"}</button></div>
+  return T`<h2 id="syncTitle">Nová synchronizácia</h2>
+    <div class="ends"><div><div><span>V tomto počítači</span><b>${q.picked ? esc(q.picked.path) : _("Zatiaľ nevybraný")}</b></div><button class="btn" data-key="qlocal" data-qlocal>${q.picked ? _("Zmeniť") : _("Vybrať")}</button></div>
     <div><div><span>${name}</span><b>${way}</b></div><button class="btn" data-key="qback" data-qback>Zmeniť</button></div></div>
     <ul class="facts"><li>Najprv sa oba priečinky spoja a nič sa nezmaže. Ak sa súbor líši, ostanú obe verzie.</li><li>Potom sa každá zmena aj zmazanie prenesie na druhý počítač.</li><li>Staršie verzie ostanú 30 dní, najviac 5 GB.</li><li>Na druhom počítači pribudne priečinok .wfs-sync, nemaž ho.</li><li>Nastav to len na jednom z týchto dvoch počítačov.</li></ul>${err}
     <div class="row"><button class="btn go" data-key="qgo" data-qgo aria-disabled="${!q.picked || q.busy}">Začať</button>${cancel}</div>`;
 }
 function planHtml(q, s) {
   const l = q.plan, p = s.sync.find((x) => x.id === q.id), name = p.name, merge = l.why.some((w) => w.startsWith("other_"));
-  const rowsOf = [["Zmaže sa", l.delete_local, l.delete_remote], ["Prepíše sa", l.replace_local, l.replace_remote], ["Pribudne", l.copy_local, l.copy_remote]].filter(([, a, b]) => a || b);
+  const rowsOf = [[_("Zmaže sa"), l.delete_local, l.delete_remote], [_("Prepíše sa"), l.replace_local, l.replace_remote], [_("Pribudne"), l.copy_local, l.copy_remote]].filter(([, a, b]) => a || b);
   const risky = l.delete_local + l.delete_remote + l.replace_local + l.replace_remote, left = risky - l.sample.length;
-  return `<h2 id="syncTitle">Potvrdiť zmeny?</h2><p class="soft">${esc(folderOf(p.local))} a ${esc(name)}</p>
-    ${l.why.map((w) => `<p>${esc(planWhy(w, name))}</p>`).join("")}${merge ? `<p>Po potvrdení sa priečinky spoja ako na začiatku.${risky ? "" : " Nič sa nezmaže."}</p>` : ""}
-    ${rowsOf.length ? `<table><thead><tr><td></td><th scope="col">Tu</th><th scope="col">${esc(name)}</th></tr></thead><tbody>${rowsOf.map(([t, a, b]) => `<tr><th scope="row">${t}</th><td>${num(a)}</td><td>${num(b)}</td></tr>`).join("")}</tbody></table>` : ""}
-    ${l.conflicts ? `<p class="soft">V dvoch verziách ostane ${files(l.conflicts)}.</p>` : ""}
-    ${l.sample.length ? `<ul class="sample" tabindex="0" aria-label="Súbory, ktoré sa zmažú alebo prepíšu">${l.sample.map(([side, what, rel]) => `<li>${esc(rel)} <span>${what === "delete" ? "zmaže sa" : "prepíše sa"} ${side === "local" ? "tu" : "na druhom počítači"}</span></li>`).join("")}${left > 0 ? `<li><span>a ďalšie: ${num(left)}</span></li>` : ""}</ul>` : ""}
-    ${risky ? `<p class="soft">Zmazané a prepísané súbory ostanú 30 dní medzi staršími verziami, najviac 5 GB.</p>` : ""}${q.error ? `<p class="err" role="alert">${esc(q.error)}</p>` : ""}
-    <div class="row"><button class="btn" data-key="pyes" data-planyes>${l.delete_local + l.delete_remote ? "Potvrdiť aj mazanie" : "Potvrdiť"}</button><button class="btn" data-key="pno" data-syncclose>Rozhodnúť neskôr</button></div>
+  return T`<h2 id="syncTitle">Potvrdiť zmeny?</h2><p class="soft">${esc(folderOf(p.local))} a ${esc(name)}</p>
+    ${l.why.map((w) => `<p>${esc(planWhy(w, name))}</p>`).join("")}${merge ? T`<p>Po potvrdení sa priečinky spoja ako na začiatku.${risky ? "" : _(" Nič sa nezmaže.")}</p>` : ""}
+    ${rowsOf.length ? T`<table><thead><tr><td></td><th scope="col">Tu</th><th scope="col">${esc(name)}</th></tr></thead><tbody>${rowsOf.map(([t, a, b]) => `<tr><th scope="row">${t}</th><td>${num(a)}</td><td>${num(b)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${l.conflicts ? T`<p class="soft">V dvoch verziách ostane ${files(l.conflicts)}.</p>` : ""}
+    ${l.sample.length ? T`<ul class="sample" tabindex="0" aria-label="Súbory, ktoré sa zmažú alebo prepíšu">${l.sample.map(([side, what, rel]) => `<li>${esc(rel)} <span>${what === "delete" ? _("zmaže sa") : _("prepíše sa")} ${side === "local" ? _("tu") : _("na druhom počítači")}</span></li>`).join("")}${left > 0 ? T`<li><span>a ďalšie: ${num(left)}</span></li>` : ""}</ul>` : ""}
+    ${risky ? T`<p class="soft">Zmazané a prepísané súbory ostanú 30 dní medzi staršími verziami, najviac 5 GB.</p>` : ""}${q.error ? `<p class="err" role="alert">${esc(q.error)}</p>` : ""}
+    <div class="row"><button class="btn" data-key="pyes" data-planyes>${l.delete_local + l.delete_remote ? _("Potvrdiť aj mazanie") : _("Potvrdiť")}</button><button class="btn" data-key="pno" data-syncclose>Rozhodnúť neskôr</button></div>
     <div class="minor"><button data-key="ppause" data-planpause>Pozastaviť</button><button class="rm" data-key="pdrop" data-plandrop>Zrušiť synchronizáciu</button></div>`;
 }
 function renderSyncDlg(s) {
@@ -939,7 +944,7 @@ async function syncClick(d) {
     const r = await ("planpause" in d ? api.sync_act("pause", q.id) : api.sync_confirm(q.id, q.plan.token)).catch(() => ({ error: "io" })); q.busy = false;
     if (syncDlg !== q) return;
     if (r.error) { q.error = why(r.error); return renderSyncDlg(state); }
-    if (r.ok === false) { if (r.plan) { await pull(); return openPlan(q.id, true); } toast("Už netreba nič potvrdiť"); } else toast("planpause" in d ? "Synchronizácia je pozastavená" : "Potvrdené, pokračujem");
+    if (r.ok === false) { if (r.plan) { await pull(); return openPlan(q.id, true); } toast(_("Už netreba nič potvrdiť")); } else toast("planpause" in d ? _("Synchronizácia je pozastavená") : _("Potvrdené, pokračujem"));
     closeSync(); return pull();
   }
   if (d.qdev) { if (rows.find((x) => x.key === d.qdev)?.online) syncBrowse(d.qdev, ""); else { q.error = why("offline"); renderSyncDlg(state); } }
@@ -955,13 +960,13 @@ async function syncClick(d) {
     q.busy = true; q.error = null; renderSyncDlg(state);
     const r = await api.sync_add(q.fp, q.path, q.picked.id).catch(() => ({ error: "io" })); q.busy = false; if (syncDlg !== q) return pull();
     if (r.error) { q.error = why(r.error); return renderSyncDlg(state); }
-    syncDlg = null; await pull(); showSync(r.id); toast("Synchronizácia sa začala");
+    syncDlg = null; await pull(); showSync(r.id); toast(_("Synchronizácia sa začala"));
   }
 }
 async function syncAct(act, id) {
   if (act === "leave" || act === "stay") { syncLeave = act === "leave" ? id : null; renderSync(state); return $("syncBox").querySelector(act === "leave" ? '[data-syncact="stay"]' : '[data-syncact="leave"]')?.focus(); }
   const r = await api.sync_act(act, id).catch(() => ({ error: "io" }));
-  if (r?.error) toast(why(r.error)); else if (act === "remove") { syncLeave = null; toast("Synchronizácia je zrušená, súbory ostali"); } else if (act === "now") toast(state.fast.running ? "Pozriem sa na zmeny" : syncText({ state: "idle" }, state)[0]);
+  if (r?.error) toast(why(r.error)); else if (act === "remove") { syncLeave = null; toast(_("Synchronizácia je zrušená, súbory ostali")); } else if (act === "now") toast(state.fast.running ? _("Pozriem sa na zmeny") : syncText({ state: "idle" }, state)[0]);
   await pull(); if (act === "remove") $("syncBox").querySelector("[data-syncnew]")?.focus();
 }
 
@@ -971,7 +976,7 @@ async function renderInbox(s) {
   for (const id of notes.keys()) if (!list.some((n) => n.id === id)) notes.delete(id);
   if (!top) { box.hidden = true; box._html = null; box.replaceChildren(); noteOpen = null; return; }
   if (!notes.has(top.id)) {
-    notes.set(top.id, null); toast(`Nový text zo zariadenia ${top.name}`);
+    notes.set(top.id, null); toast(T`Nový text zo zariadenia ${top.name}`);
     const r = await api.read_note(top.id).catch(() => ({ error: "io" }));
     if (r.error) return void notes.delete(top.id);
     notes.set(top.id, r); return renderInbox(state);
@@ -979,14 +984,14 @@ async function renderInbox(s) {
   const n = notes.get(top.id); if (!n) return;
   const only = n.links.length === 1 && n.links[0].url === n.text.trim();
   if (noteOpen !== top.id) { noteOpen = top.id; box._html = null; }
-  put(box, `<h2 id="inboxTitle">${esc(top.name)}</h2>${only ? "" : `<div class="text" tabindex="0" role="group" aria-label="Prijatý text">${esc(n.text)}</div>`}
-    <div class="links">${n.links.map((l, i) => `<div class="to"><div><b>${esc(l.host)}</b>${esc(l.url)}</div><button class="btn" data-key="nl${i}" data-notelink="${i}" aria-label="Otvoriť ${esc(l.url)}">Otvoriť</button></div>`).join("")}</div>
-    <div class="row"><button class="btn" data-key="nc" data-notecopy>Kopírovať</button><button class="btn" data-key="nx" data-noteclose>Zavrieť</button>${list.length > 1 ? `<span class="sub">ďalšie: ${num(list.length - 1)}</span>` : ""}</div>`);
+  put(box, T`<h2 id="inboxTitle">${esc(top.name)}</h2>${only ? "" : T`<div class="text" tabindex="0" role="group" aria-label="Prijatý text">${esc(n.text)}</div>`}
+    <div class="links">${n.links.map((l, i) => T`<div class="to"><div><b>${esc(l.host)}</b>${esc(l.url)}</div><button class="btn" data-key="nl${i}" data-notelink="${i}" aria-label="Otvoriť ${esc(l.url)}">Otvoriť</button></div>`).join("")}</div>
+    <div class="row"><button class="btn" data-key="nc" data-notecopy>Kopírovať</button><button class="btn" data-key="nx" data-noteclose>Zavrieť</button>${list.length > 1 ? T`<span class="sub">ďalšie: ${num(list.length - 1)}</span>` : ""}</div>`);
   box.hidden = false;
 }
 
 /* ---------- poslanie textu ---------- */
-const writeHtml = `<div class="write"><textarea id="noteText" maxlength="65536" spellcheck="false" aria-label="Text alebo odkaz" aria-describedby="noteErr" placeholder="Text alebo odkaz"></textarea><p class="err" id="noteErr" role="alert"></p>
+const writeHtml = T`<div class="write"><textarea id="noteText" maxlength="65536" spellcheck="false" aria-label="Text alebo odkaz" aria-describedby="noteErr" placeholder="Text alebo odkaz"></textarea><p class="err" id="noteErr" role="alert"></p>
   <div class="row"><button class="btn go" data-notesend>Poslať</button><button class="btn" data-notepaste>Vložiť zo schránky</button><button class="btn" data-notecancel>Zrušiť</button></div></div>`;
 const noteErr = (code) => { if ($("noteErr")) $("noteErr").textContent = code ? why(code) : ""; };
 async function sendNote() {
@@ -995,7 +1000,7 @@ async function sendNote() {
   p.noting = true;
   const r = await api.send_note(p.fp, box.value).catch(() => ({ error: "io" })); p.noting = false;
   if (r.error) return peer === p ? noteErr(r.error) : toast(why(r.error));
-  toast("Text je poslaný"); if (peer === p) writeNote(false);
+  toast(_("Text je poslaný")); if (peer === p) writeNote(false);
 }
 async function pasteNote() {
   const r = await api.read_clipboard().catch(() => ({ error: "clipboard" })), box = $("noteText"); if (!box) return;
@@ -1008,35 +1013,35 @@ function writeNote(on) {
 
 function transferHtml(t) {
   const up = t.direction === "up", run = t.state === "running", n = t.errors.length, left = t.rate > 0 ? (t.bytes - t.bytes_done) / t.rate : 0;
-  const title = run ? base(t.name) || "Pripravujem" : t.state === "done" ? (up ? "Poslané" : "Stiahnuté") : t.state === "failed" ? broke(t) : "Zastavené";
-  const facts = run ? [t.files > 1 ? `${num(Math.min(t.files_done + 1, t.files))} z ${num(t.files)}` : "", t.rate > 0 ? `${size(t.rate)}/s` : "", left ? `ešte ${eta(left)}` : ""]
-    : t.state === "done" ? [files(t.files_done), size(t.bytes_done), t.skipped ? `preskočené: ${num(t.skipped)}` : ""] : [t.bytes ? `${size(t.bytes_done)} z ${size(t.bytes)}` : "", partly(t) ? "" : "môžeš pokračovať, kde sa skončilo"];
-  const errs = t.errors.slice(0, 3).map(([p, c]) => `<span class="sub bad">${p ? `${esc(base(p))}: ` : ""}${esc(why(c))}</span>`).join("") + (n > 3 ? `<span class="sub bad">a ďalšie: ${num(n - 3)}</span>` : "");
+  const title = run ? base(t.name) || _("Pripravujem") : t.state === "done" ? (up ? _("Poslané") : _("Stiahnuté")) : t.state === "failed" ? broke(t) : _("Zastavené");
+  const facts = run ? [t.files > 1 ? T`${num(Math.min(t.files_done + 1, t.files))} z ${num(t.files)}` : "", t.rate > 0 ? `${size(t.rate)}/s` : "", left ? T`ešte ${eta(left)}` : ""]
+    : t.state === "done" ? [files(t.files_done), size(t.bytes_done), t.skipped ? T`preskočené: ${num(t.skipped)}` : ""] : [t.bytes ? T`${size(t.bytes_done)} z ${size(t.bytes)}` : "", partly(t) ? "" : _("môžeš pokračovať, kde sa skončilo")];
+  const errs = t.errors.slice(0, 3).map(([p, c]) => `<span class="sub bad">${p ? `${esc(base(p))}: ` : ""}${esc(why(c))}</span>`).join("") + (n > 3 ? T`<span class="sub bad">a ďalšie: ${num(n - 3)}</span>` : "");
   const id = esc(t.id), b = (act, label, cls = "") => `<button class="${cls}" data-key="${act}${id}" data-transfer="${act}" data-id="${id}">${label}</button>`;
   return `<div class="tr" style="--c:var(--${up ? "write" : "read"})"><div class="top"><b>${esc(title)}</b>${t.state === "done" ? "" : `<span>${percent(t)} %</span>`}</div>
-    ${t.state === "done" ? "" : `<div class="bar" role="progressbar" aria-label="${up ? "Posielanie" : "Sťahovanie"}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent(t)}"><i style="width:${percent(t)}%"></i></div>`}
+    ${t.state === "done" ? "" : `<div class="bar" role="progressbar" aria-label="${up ? _("Posielanie") : _("Sťahovanie")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent(t)}"><i style="width:${percent(t)}%"></i></div>`}
     <span class="sub">${facts.filter(Boolean).join(", ")}</span>${errs}
-    <div class="acts">${run ? b("cancel", "Zastaviť") : (t.state === "done" ? "" : b("retry", partly(t) ? "Skúsiť znova" : "Pokračovať")) + (t.state === "done" && !up ? b("open", "Otvoriť") : "") + b("clear", "Skryť")}</div></div>`;
+    <div class="acts">${run ? b("cancel", _("Zastaviť")) : (t.state === "done" ? "" : b("retry", partly(t) ? _("Skúsiť znova") : _("Pokračovať"))) + (t.state === "done" && !up ? b("open", _("Otvoriť")) : "") + b("clear", _("Skryť"))}</div></div>`;
 }
 const GLYPH = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const FOLDER = GLYPH("M3 6.500a1.500 1.500 0 0 1 1.500-1.500H10l2 2.500h7.500A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"), SHEET = GLYPH("M6 3.500h8l4 4v13H6zM14 3.500v4h4"), IMAGE = GLYPH("M4 5h16v14H4zM4 16l4.500-4.500 4 4 2.500-2.500 5 5");
 const picHtml = (it, i) => (Thumbs.is(it) ? `<span class="pic" data-n="${i}">${IMAGE}</span>` : `<span class="pic plain">${it.dir ? FOLDER : SHEET}</span>`);
 // Výsledok hľadania: pod názvom je priečinok, kliknutie ho otvorí.
 function hitHtml(it, i, p, pics) {
-  const on = p.picked.has(it.name), dir = join(p.path, above(it.name)), where = dir ? dir.split("/").join(" / ") : "Zdieľaný priečinok";
-  return `<div class="file tall"><button class="tick" role="checkbox" data-key="c${i}" data-pick="${i}" aria-checked="${on}" aria-label="Vybrať ${esc(leaf(it.name))}">${TICK}</button>${pics ? picHtml(it, i) : ""}<button class="name two ${it.dir ? "dir" : ""}" data-key="i${i}" data-goto="${i}" title="Otvoriť priečinok"><b>${esc(leaf(it.name))}</b><span>${esc(where)}</span></button></div>`;
+  const on = p.picked.has(it.name), dir = join(p.path, above(it.name)), where = dir ? dir.split("/").join(" / ") : _("Zdieľaný priečinok");
+  return T`<div class="file tall"><button class="tick" role="checkbox" data-key="c${i}" data-pick="${i}" aria-checked="${on}" aria-label="Vybrať ${esc(leaf(it.name))}">${TICK}</button>${pics ? picHtml(it, i) : ""}<button class="name two ${it.dir ? "dir" : ""}" data-key="i${i}" data-goto="${i}" title="Otvoriť priečinok"><b>${esc(leaf(it.name))}</b><span>${esc(where)}</span></button></div>`;
 }
 function hitsHtml(p) {
   const h = p.hits;
-  if (h.error) return `<div class="note">${esc(why(h.error))}<div style="margin-top:12px"><button class="btn" data-key="findagain" data-findagain>Skúsiť znova</button></div></div>`;
-  if (!h.items) return `<div class="note">Hľadám</div>`;
-  const cut = h.cut ? `<div class="note">Nie sú tu všetky výsledky. Skús presnejší názov.</div>` : "", pics = p.can.has("thumb") && h.items.some(Thumbs.is);
-  if (!h.items.length) return cut || `<div class="note">Nič s takým názvom tu nie je.</div>`;
+  if (h.error) return T`<div class="note">${esc(why(h.error))}<div style="margin-top:12px"><button class="btn" data-key="findagain" data-findagain>Skúsiť znova</button></div></div>`;
+  if (!h.items) return T`<div class="note">Hľadám</div>`;
+  const cut = h.cut ? T`<div class="note">Nie sú tu všetky výsledky. Skús presnejší názov.</div>` : "", pics = p.can.has("thumb") && h.items.some(Thumbs.is);
+  if (!h.items.length) return cut || T`<div class="note">Nič s takým názvom tu nie je.</div>`;
   return `<div class="files">${h.items.slice(0, p.shown).map((it, i) => hitHtml(it, i, p, pics)).join("")}</div>${cut}`;
 }
 function fileHtml(it, i, p, pics) {
-  const on = p.picked.has(it.name), mode = !p.path ? (it.mode === "read" ? "Iba sťahovať" : "Aj posielať") : "";
-  return `<div class="file ${pics ? "tall" : ""}"><button class="tick" role="checkbox" data-key="c${i}" data-pick="${i}" aria-checked="${on}" aria-label="Vybrať ${esc(it.name)}">${TICK}</button>${pics ? picHtml(it, i) : ""}<button class="name ${it.dir ? "dir" : ""}" data-key="i${i}" ${it.dir ? `data-enter="${i}"` : `data-pick="${i}" tabindex="-1"`}><b>${esc(it.name)}</b><span>${it.dir ? mode : size(it.size || 0)}</span></button></div>`;
+  const on = p.picked.has(it.name), mode = !p.path ? (it.mode === "read" ? _("Iba sťahovať") : _("Aj posielať")) : "";
+  return T`<div class="file ${pics ? "tall" : ""}"><button class="tick" role="checkbox" data-key="c${i}" data-pick="${i}" aria-checked="${on}" aria-label="Vybrať ${esc(it.name)}">${TICK}</button>${pics ? picHtml(it, i) : ""}<button class="name ${it.dir ? "dir" : ""}" data-key="i${i}" ${it.dir ? `data-enter="${i}"` : `data-pick="${i}" tabindex="-1"`}><b>${esc(it.name)}</b><span>${it.dir ? mode : size(it.size || 0)}</span></button></div>`;
 }
 function renderPeer() {
   const p = peer; if (!p || !state) return;
@@ -1049,28 +1054,28 @@ function renderPeer() {
   p.sent = sent;
   p.can = new Set(online ? info.can || [] : []);
   put($("devNote"), p.writing && p.can.has("note") ? writeHtml : "");
-  put($("devFind"), p.can.has("find") && (p.hits || p.items?.length) ? `<div class="search"><input type="search" id="findText" maxlength="100" spellcheck="false" autocomplete="off"><button class="ib" data-findclear aria-label="Zrušiť hľadanie" title="Zrušiť hľadanie" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>` : "");
-  if ($("findText")) { const hint = p.path ? `Hľadať v priečinku ${leaf(p.path)}` : "Hľadať vo všetkých priečinkoch"; $("findText").placeholder = hint; $("findText").setAttribute("aria-label", hint); $("devFind").querySelector("button").hidden = !$("findText").value; }
-  $("devName").textContent = info.name; $("devSub").textContent = [online ? "Online" : "Offline", KINDS[info.kind]].filter(Boolean).join(", ");
+  put($("devFind"), p.can.has("find") && (p.hits || p.items?.length) ? T`<div class="search"><input type="search" id="findText" maxlength="100" spellcheck="false" autocomplete="off"><button class="ib" data-findclear aria-label="Zrušiť hľadanie" title="Zrušiť hľadanie" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>` : "");
+  if ($("findText")) { const hint = p.path ? T`Hľadať v priečinku ${leaf(p.path)}` : _("Hľadať vo všetkých priečinkoch"); $("findText").placeholder = hint; $("findText").setAttribute("aria-label", hint); $("devFind").querySelector("button").hidden = !$("findText").value; }
+  $("devName").textContent = info.name; $("devSub").textContent = [online ? _("Online") : _("Offline"), KINDS[info.kind]].filter(Boolean).join(", ");
   put($("devTr"), list.map(transferHtml).join(""));
 
   const pics = p.can.has("thumb") && !!p.items?.some(Thumbs.is);
-  const way = p.path ? `<div class="way"><button class="ib" data-key="back" data-back aria-label="O priečinok vyššie" title="O priečinok vyššie"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>${esc(p.path.split("/").join(" / "))}</span></div>` : "";
-  put($("devList"), !online ? `<div class="note">Keď bude v tvojej sieti a so zapnutým zdieľaním, uvidíš tu jeho priečinky.</div>`
+  const way = p.path ? T`<div class="way"><button class="ib" data-key="back" data-back aria-label="O priečinok vyššie" title="O priečinok vyššie"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>${esc(p.path.split("/").join(" / "))}</span></div>` : "";
+  put($("devList"), !online ? T`<div class="note">Keď bude v tvojej sieti a so zapnutým zdieľaním, uvidíš tu jeho priečinky.</div>`
     : p.hits ? way + hitsHtml(p)
-    : p.error ? `${way}<div class="note">${esc(why(p.error))}<div style="margin-top:12px"><button class="btn" data-key="again" data-again>Skúsiť znova</button></div></div>`
-    : !p.items ? `${way}<div class="note">Načítavam</div>`
-    : !p.items.length ? `${way}<div class="note">${p.path ? "Priečinok je prázdny." : "Zatiaľ nezdieľa žiadny priečinok."}</div>`
-    : `${way}<div class="files">${p.items.slice(0, p.shown).map((it, i) => fileHtml(it, i, p, pics)).join("")}</div>${p.items.length > p.shown ? `<div class="acts"><button data-key="more" data-morefiles>Zobraziť ďalšie (${num(p.items.length - p.shown)})</button></div>` : ""}`);
+    : p.error ? T`${way}<div class="note">${esc(why(p.error))}<div style="margin-top:12px"><button class="btn" data-key="again" data-again>Skúsiť znova</button></div></div>`
+    : !p.items ? T`${way}<div class="note">Načítavam</div>`
+    : !p.items.length ? `${way}<div class="note">${p.path ? _("Priečinok je prázdny.") : _("Zatiaľ nezdieľa žiadny priečinok.")}</div>`
+    : `${way}<div class="files">${p.items.slice(0, p.shown).map((it, i) => fileHtml(it, i, p, pics)).join("")}</div>${p.items.length > p.shown ? T`<div class="acts"><button data-key="more" data-morefiles>Zobraziť ďalšie (${num(p.items.length - p.shown)})</button></div>` : ""}`);
 
   Thumbs.scan(p);
   const n = p.picked.size, ready = online && p.items && !p.error, write = p.path && !p.hits && writable(p.modes.get(p.path.split("/")[0]));
-  const tools = (!ready ? "" : (n || (p.path && p.items.length && !p.hits) ? `<button class="btn go" data-key="get" data-get>${n ? `Stiahnuť vybrané (${num(n)})` : "Stiahnuť všetko"}</button>` : "")
-    + (write ? `<button class="btn" data-key="sf" data-send="0">Poslať súbory</button><button class="btn" data-key="sd" data-send="1">Poslať priečinok</button>` : "")) + (p.can.has("note") && !p.writing ? `<button class="btn" data-key="note" data-note>Poslať text</button>` : "");
+  const tools = (!ready ? "" : (n || (p.path && p.items.length && !p.hits) ? `<button class="btn go" data-key="get" data-get>${n ? T`Stiahnuť vybrané (${num(n)})` : _("Stiahnuť všetko")}</button>` : "")
+    + (write ? T`<button class="btn" data-key="sf" data-send="0">Poslať súbory</button><button class="btn" data-key="sd" data-send="1">Poslať priečinok</button>` : "")) + (p.can.has("note") && !p.writing ? T`<button class="btn" data-key="note" data-note>Poslať text</button>` : "");
   put($("devTools"), tools);
   const synced = (state.sync || []).filter((x) => x.fp === p.fp);
-  put($("devLeave"), p.leaving ? `Zariadenia sa prestanú vidieť a na nové prepojenie bude treba kód.${synced.length ? ` Zastaví sa aj synchronizácia: ${synced.map((x) => esc(folderOf(x.local))).join(", ")}. Súbory ostanú na oboch počítačoch.` : ""}<div class="acts"><button data-key="stay" data-stay>Späť</button><button class="rm" data-key="unpair" data-unpair>Zrušiť prepojenie</button></div>`
-    : `<div class="acts">${state.can_sync && info.kind === "windows" && (synced.length || online) ? `<button data-key="devsync" data-devsync>${synced.length ? `Synchronizácia (${num(synced.length)})` : "Synchronizovať priečinok"}</button>` : ""}<button class="rm" data-key="leave" data-leave>Zrušiť prepojenie</button></div>`);
+  put($("devLeave"), p.leaving ? T`Zariadenia sa prestanú vidieť a na nové prepojenie bude treba kód.${synced.length ? T` Zastaví sa aj synchronizácia: ${synced.map((x) => esc(folderOf(x.local))).join(", ")}. Súbory ostanú na oboch počítačoch.` : ""}<div class="acts"><button data-key="stay" data-stay>Späť</button><button class="rm" data-key="unpair" data-unpair>Zrušiť prepojenie</button></div>`
+    : T`<div class="acts">${state.can_sync && info.kind === "windows" && (synced.length || online) ? `<button data-key="devsync" data-devsync>${synced.length ? T`Synchronizácia (${num(synced.length)})` : _("Synchronizovať priečinok")}</button>` : ""}<button class="rm" data-key="leave" data-leave>Zrušiť prepojenie</button></div>`);
 }
 // Výber súborov otvára okno Windows; kým je otvorené, druhé sa neotvorí.
 async function pickAnd(start) {
@@ -1082,7 +1087,7 @@ async function pickAnd(start) {
 
 /* ---------- prenosy v rohu ---------- */
 const LOCK = (on) => `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.500"/><path d="${on ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 7.700-1.500"}"/></svg>`;
-const VIA = { fast: "Rýchly režim, šifrovaný", ftps: "FTP, šifrovaný", ftp: "FTP, nešifrovaný" };
+const VIA = { fast: _("Rýchly režim, šifrovaný"), ftps: _("FTP, šifrovaný"), ftp: _("FTP, nešifrovaný") };
 let movesOpen = false, ended = new Map(), ran = new Set();
 function movesOf(s) {
   const now = performance.now(), nameOf = (fp) => s.paired.find((d) => d.fp === fp)?.name;
@@ -1092,18 +1097,18 @@ function movesOf(s) {
   const own = s.transfers.filter((t) => ran.has(t.id) || ended.has(t.id)).map((t) => {
     const up = t.direction === "up", run = t.state === "running", left = run && t.rate > 0 ? (t.bytes - t.bytes_done) / t.rate : 0;
     return { key: t.id, id: t.id, fp: t.fp, run, bad: t.state === "failed", via: "fast", color: up ? "write" : "read", pct: percent(t), rate: run ? t.rate : 0, left,
-      title: run ? base(t.name) || "Pripravujem" : t.state === "failed" ? broke(t) : up ? "Poslané" : "Stiahnuté", who: `${nameOf(t.fp) || "Zariadenie"}${run ? (up ? ", posielam" : ", sťahujem") : ""}` };
+      title: run ? base(t.name) || _("Pripravujem") : t.state === "failed" ? broke(t) : up ? _("Poslané") : _("Stiahnuté"), who: `${nameOf(t.fp) || _("Zariadenie")}${run ? (up ? _(", posielam") : _(", sťahujem")) : ""}` };
   });
   const others = s.devices.filter((d) => d.active && d.file).map((d) => ({ key: d.fp || d.ip, run: true, via: VIA[d.via] ? d.via : "ftp", color: d.direction === "up" ? "write" : "read",
-    pct: d.percent, rate: d.rate || 0, left: 0, title: d.file, who: `${d.name} ${d.direction === "up" ? "nahráva" : "sťahuje"}` }));
+    pct: d.percent, rate: d.rate || 0, left: 0, title: d.file, who: `${d.name} ${d.direction === "up" ? _("nahráva") : _("sťahuje")}` }));
   return [...own, ...others];
 }
 function moveHtml(m) {
-  const pct = m.pct == null ? "" : `${m.pct} %`, facts = [m.who, m.left ? `ešte ${eta(m.left)}` : ""].filter(Boolean).join(", ");
+  const pct = m.pct == null ? "" : `${m.pct} %`, facts = [m.who, m.left ? T`ešte ${eta(m.left)}` : ""].filter(Boolean).join(", ");
   return `<div class="tr" style="--c:var(--${m.color})"><div class="top"><b>${esc(m.title)}</b><span>${m.run ? pct : ""}</span></div>
     ${m.run && pct ? `<div class="bar" role="progressbar" aria-label="${esc(m.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i style="width:${m.pct}%"></i></div>` : ""}
     <span class="sub">${esc(facts)}</span><div class="foot"><span class="via">${LOCK(m.via !== "ftp")}<span>${VIA[m.via]}${m.rate > 0 ? `, ${size(m.rate)}/s` : ""}</span></span>${
-    m.id && m.run ? `<button data-key="mc${esc(m.id)}" data-transfer="cancel" data-id="${esc(m.id)}">Zastaviť</button>` : m.id ? `<button data-key="mp${esc(m.id)}" data-peer="${esc(m.fp)}">Zobraziť</button>` : ""}</div></div>`;
+    m.id && m.run ? T`<button data-key="mc${esc(m.id)}" data-transfer="cancel" data-id="${esc(m.id)}">Zastaviť</button>` : m.id ? T`<button data-key="mp${esc(m.id)}" data-peer="${esc(m.fp)}">Zobraziť</button>` : ""}</div></div>`;
 }
 function renderMoves(s) {
   const list = movesOf(s), box = $("moves"), run = list.filter((m) => m.run), n = list.length;
@@ -1111,8 +1116,8 @@ function renderMoves(s) {
   if (!n) { movesOpen = false; put(box, ""); return run.length; }
   const known = run.filter((m) => m.pct != null), pct = known.length ? Math.floor(known.reduce((a, m) => a + m.pct, 0) / known.length) : run.length ? null : 100;
   const rate = run.reduce((a, m) => a + m.rate, 0), fast = list.filter((m) => m.via === "fast").length, one = n === 1 ? list[0] : null;
-  const title = one && !movesOpen ? one.title : !run.length ? (one ? "Prenos skončil" : "Prenosy skončili") : `${run.length} ${run.length === 1 ? "prenos" : run.length < 5 ? "prenosy" : "prenosov"}`;
-  const safe = list.every((m) => m.via !== "ftp"), via = one || !fast || fast === n ? VIA[fast ? "fast" : safe ? "ftps" : "ftp"] : `Rýchly režim ${fast}, FTP ${n - fast}`;
+  const title = one && !movesOpen ? one.title : !run.length ? (one ? _("Prenos skončil") : _("Prenosy skončili")) : plural(run.length, num(run.length), "transfers");
+  const safe = list.every((m) => m.via !== "ftp"), via = one || !fast || fast === n ? VIA[fast ? "fast" : safe ? "ftps" : "ftp"] : T`Rýchly režim ${fast}, FTP ${n - fast}`;
   const c = (run[0] || list[0]).color, ring = `<svg class="ring" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" style="--c:var(--${c})"><circle cx="13" cy="13" r="10.500"/>${pct ? `<circle class="on" cx="13" cy="13" r="10.500" pathLength="100" stroke-dasharray="${pct} 100"/>` : ""}</svg>`;
   put(box, `<button class="sum" data-key="moves" data-moves aria-expanded="${movesOpen}">${ring}<span><b><span>${esc(title)}</span><span>${rate > 0 ? `${size(rate)}/s` : pct != null && run.length ? `${pct} %` : ""}</span></b><span class="via">${LOCK(safe)}<span>${via}</span></span></span></button>${movesOpen ? `<div class="all">${list.map(moveHtml).join("")}</div>` : ""}`);
   return run.length;
@@ -1257,6 +1262,8 @@ async function addShare() {
   const added = r?.shares?.find((s) => !before.has(s.path));
   if (added) { openPath = added.path; render(r); if (Space.on) return void openShare(); document.querySelector(".part.open")?.scrollIntoView({ block: "nearest" }); }
 }
+// Texty sa vyberajú pri načítaní, preto sa po zmene jazyka okno načíta znova.
+async function setLang(l) { if (l !== LANG && await api.set_language(l).catch(() => null)) { const q = new URLSearchParams(location.search); q.set("lang", l); q.set("panel", "set"); location.search = q; } }
 function openShare() { panel("share"); render(state); }
 function panel(name) {
   if (name !== "share" && $("panel-share").classList.contains("show")) openPath = null;
@@ -1302,7 +1309,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (b.closest("#inbox")) {
-    if ("notecopy" in d) api.copy_note(noteOpen).then((r) => toast(r?.error ? why(r.error) : "Text skopírovaný"));
+    if ("notecopy" in d) api.copy_note(noteOpen).then((r) => toast(r?.error ? why(r.error) : _("Text skopírovaný")));
     else if (d.notelink) api.open_note_link(noteOpen, +d.notelink);
     else if ("noteclose" in d) call("close_note", noteOpen);
     return;
@@ -1333,7 +1340,7 @@ document.addEventListener("click", (e) => {
     else if (d.transfer) api.transfer(d.transfer, d.id).then((r) => { if (r?.error) toast(why(r.error)); pull(); });
     else if ("leave" in d || "stay" in d) { p.leaving = "leave" in d; renderPeer(); $("devLeave").querySelector("button").focus(); }
     else if ("devsync" in d) { const fp = p.fp, one = state.sync.find((x) => x.fp === fp); showSync(one?.id); if (!one) newSync(fp); }
-    else if ("unpair" in d) { const n = $("devName").textContent; call("unpair", p.fp).then(() => toast(`${n} už nie je prepojené`)); }
+    else if ("unpair" in d) { const n = $("devName").textContent; call("unpair", p.fp).then(() => toast(T`${n} už nie je prepojené`)); }
     else if ("close" in d) panel(null);
     return;
   }
@@ -1347,26 +1354,27 @@ document.addEventListener("click", (e) => {
   else if ("release" in d) api.open_release();
   else if (b.id === "sendTo") call("set_send_to", !state.send_to).then((r) => { if (r?.failed) toast(why(r.failed)); });
   else if (b.id === "newVer") call("set_update_notice", !state.update_notice);
-  else if (d.view) { const deep = d.view === "3"; if (deep !== Space.on) call("set_view3d", deep).then(() => { if (deep) toast(Space.on ? "Ťahaním otočíš, kolieskom priblížiš" : "3D pohľad na tomto počítači nefunguje"); }); }
+  else if (d.view) { const deep = d.view === "3"; if (deep !== Space.on) call("set_view3d", deep).then(() => { if (deep) toast(Space.on ? _("Ťahaním otočíš, kolieskom priblížiš") : _("3D pohľad na tomto počítači nefunguje")); }); }
   else if (b.id === "shareLook") call("set_share_look", !state.share_look);
   else if (b.id === "ftp") call("set_ftp", !state.ftp);
   else if (b.id === "disc") call("set_discover", !state.discover);
   else if (b.id === "ftpPlain") call("set_ftp_plain", !state.ftp_plain);
   else if (d.panel) panel(d.panel);
   else if ("close" in d) panel(null);
-  else if (b.id === "copyUrl") api.copy(state.url).then(() => toast("Adresa skopírovaná"));
+  else if (b.id === "copyUrl") api.copy(state.url).then(() => toast(_("Adresa skopírovaná")));
   else if (b.id === "showPass") setPass(!passShown);
-  else if (b.id === "newPass") call("new_password").then(() => toast("Nové heslo vytvorené"));
+  else if (b.id === "newPass") call("new_password").then(() => toast(_("Nové heslo vytvorené")));
   else if (b.id === "auto") call("set_autostart", !state.autostart);
-  else if (b.id === "fw") api.add_firewall_rule().then(() => toast("Potvrď výzvu Windows"));
+  else if (b.id === "fw") api.add_firewall_rule().then(() => toast(_("Potvrď výzvu Windows")));
   else if ("trustask" in d) { askTrust = true; render(state); }
   else if ("trustno" in d) { askTrust = false; render(state); }
-  else if (d.allow) { const n = state.current.name; askTrust = false; call("set_network", n, d.allow === "1").then(() => { if (d.allow === "0") toast(`V sieti ${n} nebudem zdieľať`); }); }
+  else if (d.allow) { const n = state.current.name; askTrust = false; call("set_network", n, d.allow === "1").then(() => { if (d.allow === "0") toast(T`V sieti ${n} nebudem zdieľať`); }); }
   else if (d.opennet) { const n = state.networks[+d.opennet].name; openNet = openNet === n ? null : n; render(state); }
   else if (d.netallow) call("set_network", state.networks[+d.netallow].name, true);
   else if (d.netdeny) call("set_network", state.networks[+d.netdeny].name, false);
   else if (d.forget) call("forget_network", state.networks[+d.forget].name);
   else if (d.theme) call("set_look", "theme", d.theme);
+  else if (d.lang) setLang(d.lang);
   else if (d.bg) call("set_look", "background", d.bg);
   else if (b.id === "snd") call("set_look", "sounds", !state.sounds);
   else if (d.openshare !== undefined && Space.on) { openPath = state.shares[+d.openshare].path; openShare(); }
@@ -1374,7 +1382,7 @@ document.addEventListener("click", (e) => {
   else if (d.mode) call("update_share", +d.i, { mode: d.mode });
   else if (d.toggle !== undefined) call("update_share", +d.toggle, { enabled: !state.shares[+d.toggle].enabled });
   else if (d.open !== undefined) api.open_folder(+d.open);
-  else if (d.remove !== undefined) { const n = state.shares[+d.remove].name; openPath = null; call("remove_share", +d.remove).then(() => toast(`${n} už nezdieľaš, súbory ostali v počítači`)); }
+  else if (d.remove !== undefined) { const n = state.shares[+d.remove].name; openPath = null; call("remove_share", +d.remove).then(() => toast(T`${n} už nezdieľaš, súbory ostali v počítači`)); }
   else if (d.renamedev !== undefined) { renaming = d.renamedev; render(state); const i = document.querySelector("[data-rename]"); i?.focus(); i?.select(); }
 });
 document.addEventListener("change", (e) => {
@@ -1382,8 +1390,8 @@ document.addEventListener("change", (e) => {
   if (t.dataset.name !== undefined) call("update_share", +t.dataset.name, { name: t.value });
   else if (t.dataset.netrule) call("set_network_folder", state.networks[+t.dataset.netrule].name, state.shares[+t.dataset.k].path, t.value);
   else if (t.dataset.rename !== undefined) call("rename_device", t.dataset.rename, t.value);
-  else if (t.id === "fName") call("set_device_name", t.value).then(() => toast("Uložené"));
-  else if (["fUser", "fPass", "fPort"].includes(t.id)) call("set_credentials", $("fUser").value, $("fPass").value, $("fPort").value).then(() => toast("Uložené"));
+  else if (t.id === "fName") call("set_device_name", t.value).then(() => toast(_("Uložené")));
+  else if (["fUser", "fPass", "fPort"].includes(t.id)) call("set_credentials", $("fUser").value, $("fPass").value, $("fPort").value).then(() => toast(_("Uložené")));
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "noteText") return noteErr(null);
@@ -1486,7 +1494,7 @@ function mockApi() {
     set_enabled: (v) => { demo.enabled = v; demo.status = v ? "on" : "off"; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
     set_autostart: (v) => { demo.autostart = v; return st(); }, update_share: (i, c) => { Object.assign(demo.shares[i], c); return st(); }, remove_share: (i) => { demo.shares.splice(i, 1); return st(); },
     set_device_name: (n) => { demo.device_name = n; return st(); }, set_share_look: (v) => { demo.share_look = v; return st(); }, set_ftp: (v) => { demo.ftp = v; demo.url = v ? "ftpes://192.168.0.20:2121" : null; return st(); },
-    set_view3d: (v) => { demo.view3d = v; return st(); },
+    set_language: ok, set_view3d: (v) => { demo.view3d = v; return st(); },
     set_discover: (v) => { demo.discover = v; return st(); },
     set_ftp_plain: (v) => { demo.ftp_plain = v; demo.url = (v ? "ftp" : "ftpes") + "://192.168.0.20:2121"; return st(); },
     pair_device: async (id) => { const d = demo.nearby.find((x) => x.id === id); demo.pairing = { name: d.name, kind: d.kind, incoming: false, state: "compare", code: "482 913", error: null }; return {}; },
@@ -1499,7 +1507,8 @@ function mockApi() {
     rename_device: (ip, n) => { demo.devices.find((d) => d.ip === ip).name = n; return st(); } };
 }
 function boot(a) {
-  if (api) return; api = a; pull();
+  if (api) return; api = a;
+  pull()?.then(() => { if (new URLSearchParams(location.search).get("panel") === "set") { panel("set"); $("langList").scrollIntoView({ block: "center" }); $("langList").querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }); } });
   tick();
 }
 // Pri prepájaní a prenose sa okno pýta častejšie; zmena tempa platí hneď, nie až po dobehnutí starého časovača.

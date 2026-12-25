@@ -26,6 +26,7 @@ Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 - **Vlastné pravidlá pre každú sieť.** V novej sieti sa appka najprv opýta a dovtedy nič nezdieľa.
 - **Práva pre každý priečinok:** iba čítať, čítať a nahrávať nové, alebo všetko.
 - **Šifrované FTP** (FTPS) pre zariadenia, na ktorých appka nie je.
+- **Slovenčina, angličtina a čeština**, na každom zariadení sa vyberá zvlášť.
 - **3D pohľad** na zapojenie s animovanými káblami a prenosmi, vo Windows aj v mobile.
 - Šesť farebných tém, animované pozadia a zvuky. Vzhľad sa vie zladiť na všetkých prepojených zariadeniach.
 
@@ -122,6 +123,7 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 | Položka | Predvolene | Na čo je |
 |---|---|---|
 | Spúšťať s Windows | vypnuté | Appka po prihlásení čaká pri hodinách. |
+| Jazyk | slovenčina | Slovenčina, English alebo Čeština. |
 | Vyhľadávanie v sieti | zapnuté | Zariadenia sa nájdu cez mDNS. Po vypnutí nie si v sieti vidno a adresu zadáš ručne. |
 | Poslať do v Prieskumníkovi | zapnuté | Pridá appku do ponuky **Poslať do**. |
 | Upozorniť na novú verziu | zapnuté | Raz za deň sa opýta GitHubu na číslo poslednej verzie. Nič nesťahuje ani neinštaluje. |
@@ -175,6 +177,7 @@ python tests/test_ftps.py
 python tests/test_fast.py
 python tests/test_app14.py
 python tests/test_app15.py
+python tests/test_lang.py
 python tests/test_sync.py
 python tests/test_commander.py
 ```

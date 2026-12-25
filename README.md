@@ -8,11 +8,11 @@ https://github.com/user-attachments/assets/70c76260-4dbe-458c-b1a7-32f350b279cc
 
 Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) by penguinmusic from Pixabay.
 
-![Main window with a transfer in progress](docs/img/hlavne-okno.png)
+![Main window with a transfer in progress](docs/img/en/main-window.png)
 
 **[Download the latest version for Windows and Android](../../releases/latest)**
 
-> The app itself is currently in Slovak only. This guide gives the button names as you see them in the app, with the English meaning in brackets.
+> The app starts in Slovak. To switch it to English, click **Nastavenia** in the bottom right and choose **English** under **Jazyk**. On the phone it is in the same place.
 
 ## Features
 
@@ -28,6 +28,7 @@ Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 - **Separate rules for each network.** On a new network the app asks first and shares nothing until you answer.
 - **Permissions for each folder:** read only, read and upload new files, or everything.
 - **Encrypted FTP** (FTPS) for devices without the app.
+- **Slovak, English and Czech**, chosen separately on each device.
 - **3D view** of your setup with animated cables and transfers, on Windows and on the phone.
 - Six colour themes, animated backgrounds and sounds. The look can be matched across all paired devices.
 
@@ -39,25 +40,25 @@ Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 
 The program is not signed, so Windows may show a blue warning. Continue with **More info** and **Run anyway**. You don't need to install Python or anything else. Tested on Windows 11 (64-bit).
 
-When Windows asks about the **firewall**, allow access, otherwise other devices can't connect. You can also do this later in **Nastavenia** (Settings), under **Prístup cez firewall** (Firewall access).
+When Windows asks about the **firewall**, allow access, otherwise other devices can't connect. You can also do this later in **Settings**, under **Firewall access**.
 
 ## How to use it
 
 ### 1. Add folders
 
-Click **Pridať priečinok** (Add folder) and choose what others may do with each one. **Čítať a nahrávať nové** (Read and upload new) suits phones: nothing can be deleted or overwritten.
+Click **Add folder** and choose what others may do with each one. **Read and upload new** suits phones: nothing can be deleted or overwritten.
 
 ### 2. Pair your devices
 
-Open the app on both devices on the same Wi-Fi. Under **Nájdené v sieti** (Found on the network), click **Prepojiť** (Pair) and compare the code.
+Open the app on both devices on the same Wi-Fi. Under **Found on the network**, click **Pair** and compare the code.
 
-![Comparing the code while pairing](docs/img/prepojenie.png)
+![Comparing the code while pairing](docs/img/en/pairing.png)
 
 Confirm it only if it is **the same** on both screens. This is what guarantees that nobody has got in between you.
 
-With a phone you can skip the comparison: click **Ukázať QR kód** (Show QR code) on the computer and choose **Naskenovať QR kód** (Scan QR code) on the phone. The code is valid for two minutes and works once.
+With a phone you can skip the comparison: click **Show QR code** on the computer and choose **Scan QR code** on the phone. The code is valid for two minutes and works once.
 
-![QR code for pairing](docs/img/qr-kod.png)
+![QR code for pairing](docs/img/en/qr-code.png)
 
 ### 3. Transfer files
 
@@ -67,18 +68,18 @@ In File Explorer you can also right-click and choose **Send to**, **Patrik's WiF
 
 | Choosing files | Transfers in the corner of the window |
 |---|---|
-| ![Choosing photos with previews](docs/img/nahlady.png) | ![Three transfers at once](docs/img/prenosy.png) |
+| ![Choosing photos with previews](docs/img/en/previews.png) | ![Three transfers at once](docs/img/en/transfers.png) |
 
 ### Texts and links
 
-Click **Poslať text** (Send text) on a paired device. A card appears on the other side, where the text can be copied or the link opened. Nothing is sent, copied or opened by itself, and received text is not saved anywhere.
+Click **Send text** on a paired device. A card appears on the other side, where the text can be copied or the link opened. Nothing is sent, copied or opened by itself, and received text is not saved anywhere.
 
-![Received text with a link](docs/img/prijaty-text.png)
+![Received text with a link](docs/img/en/received-text.png)
 
 ### Automatic photo backup from the phone
 
-1. On the computer, add a folder for photos and set it to **Čítať a nahrávať nové** (Read and upload new).
-2. On the phone, open **Nastavenia** (Settings) and turn on **Zálohovať fotky** (Back up photos).
+1. On the computer, add a folder for photos and set it to **Read and upload new**.
+2. On the phone, open **Settings** and turn on **Back up photos**.
 3. Choose the computer, folder and albums, and allow access to your photos.
 
 New photos, and videos if you want, are then copied by themselves whenever the phone is on the same Wi-Fi as the computer and sharing is on. Never over mobile data. On the computer they are sorted by month. Nothing is deleted or overwritten, on the phone or on the computer. If you delete a photo on the phone, the copy on the computer stays. If the connection drops, the backup continues by itself from where it stopped.
@@ -87,11 +88,11 @@ New photos, and videos if you want, are then copied by themselves whenever the p
 
 ### Syncing between computers
 
-Click **Synchronizácia** (Sync) in the top left, then **Nová synchronizácia** (New sync), and choose the computer and a folder on each side. The folder on the other computer must be set to **Čítať, nahrávať aj mazať** (Read, upload and delete). You only set this up on one of the two computers.
+Click **Sync** in the top left, then **New sync**, and choose the computer and a folder on each side. The folder on the other computer must be set to **Read, upload and delete**. You only set this up on one of the two computers.
 
 Nothing is deleted on the first connection. After that, every change and deletion is carried over to the other computer. If a file changed on both, both versions are kept. Deleted and overwritten files stay among the older versions for 30 days, up to 5 GB. If many files were about to be deleted or overwritten at once, the app asks first.
 
-![Confirming a larger change while syncing](docs/img/synchronizacia.png)
+![Confirming a larger change while syncing](docs/img/en/sync.png)
 
 Sync does not replace a backup: what you delete on one computer is deleted on the other too.
 
@@ -109,26 +110,27 @@ To have a device at the top like a drive, select it, press **Alt+Enter**, then r
 
 Switch **2D** to **3D** at the top of the window. Drag with the mouse to rotate the scene, use the wheel to zoom and double-click to reset it. Folders, devices and the connector can be clicked just as in 2D. On the phone, rotate with one finger, zoom with two and double-tap to reset.
 
-![3D view with folders, the connector and devices](docs/img/pohlad-3d.png)
+![3D view with folders, the connector and devices](docs/img/en/view-3d.png)
 
 ### A device without the app
 
 Connect with **FileZilla**, **WinSCP** or another program that supports FTPS. The address, user name and password are at the bottom of the window. The program will ask about an unknown certificate the first time, because the app issues its own.
 
-File Explorer in Windows does not support encrypted FTP. If you need it, turn on **Povoliť aj nešifrované FTP** (Also allow unencrypted FTP) in the settings. The password and files then travel over the network in readable form.
+File Explorer in Windows does not support encrypted FTP. If you need it, turn on **Also allow unencrypted FTP** in the settings. The password and files then travel over the network in readable form.
 
 ## Settings
 
-![Network and FTP settings](docs/img/nastavenia.png)
+![Network and FTP settings](docs/img/en/settings.png)
 
 | Setting | Default | What it does |
 |---|---|---|
-| Spúšťať s Windows (Start with Windows) | off | The app waits next to the clock after you sign in. |
-| Vyhľadávanie v sieti (Network discovery) | on | Devices are found through mDNS. When off, you are not visible on the network and addresses are entered by hand. |
-| Poslať do v Prieskumníkovi (Send to in File Explorer) | on | Adds the app to the **Send to** menu. |
-| Upozorniť na novú verziu (New version notice) | on | Asks GitHub for the latest version number once a day. Downloads and installs nothing. |
-| Prístup cez FTP (FTP access) | on | For devices without the app, always encrypted. |
-| Povoliť aj nešifrované FTP (Also allow unencrypted FTP) | off | For File Explorer and older programs. |
+| Start with Windows | off | The app waits next to the clock after you sign in. |
+| Language | Slovak | Slovenčina, English or Čeština. |
+| Network discovery | on | Devices are found through mDNS. When off, you are not visible on the network and addresses are entered by hand. |
+| Send to in File Explorer | on | Adds the app to the **Send to** menu. |
+| New version notice | on | Asks GitHub for the latest version number once a day. Downloads and installs nothing. |
+| FTP access | on | For devices without the app, always encrypted. |
+| Also allow unencrypted FTP | off | For File Explorer and older programs. |
 
 ## Android phone
 
@@ -177,6 +179,7 @@ python tests/test_ftps.py
 python tests/test_fast.py
 python tests/test_app14.py
 python tests/test_app15.py
+python tests/test_lang.py
 python tests/test_sync.py
 python tests/test_commander.py
 ```

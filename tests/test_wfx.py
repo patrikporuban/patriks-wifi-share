@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_commander as tc  # noqa: E402
 import test_fast as tf  # noqa: E402
 import commander  # noqa: E402
+import core  # noqa: E402
 
 DLL = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1].endswith("wfx64") else \
     os.path.join(tempfile.gettempdir(), "wifishare-plugin", "out", "WiFiShare.wfx64")
@@ -217,9 +218,16 @@ class Plugin(tc.Rig):
                 "R=ctypes.WINFUNCTYPE(w.BOOL,ctypes.c_int,ctypes.c_int,w.LPWSTR,w.LPWSTR,ctypes.c_void_p,ctypes.c_int);"
                 "r=R(lambda n,k,a,b,c,m:print(k,b) or 1);d.FsInitW(1,None,None,r);d.FsFindFirstW.restype=ctypes.c_void_p;"
                 "print(d.FsFindFirstW('\\\\',ctypes.byref(w.WIN32_FIND_DATAW()))==2**64-1,ctypes.get_last_error())")
-        out = subprocess.run([sys.executable, "-c", code, DLL], env=os.environ | {"WIFISHARE_PIPE": "WiFiShare-nie-je", "PYTHONIOENCODING": "utf-8"},
-                             capture_output=True, encoding="utf-8", timeout=30)
-        self.assertEqual(out.stdout.split("\n")[:2], ["8 Appka Patrik's WiFi Share nebeží. Spusti ju a skús to znova.", "True 18"], out.stderr)
+        home = Path(tempfile.mkdtemp(prefix="wfs-wfx-", dir=os.environ.get("WFS_TEST_DIR")))
+        sk, en = "Appka Patrik's WiFi Share nebeží. Spusti ju a skús to znova.", "Patrik's WiFi Share is not running. Start it and try again."
+        for language, text in ((None, sk), ("sk", sk), ("en", en), ("cs", "Appka Patrik's WiFi Share neběží. Spusť ji a zkus to znovu."), ("xx", sk)):
+            with self.subTest(language):
+                if language:                   # jazyk si plugin číta zo skutočných nastavení appky; ani podobný text v hesle ho nepomýli
+                    with mock.patch.object(core, "HOME", home), mock.patch.object(core, "CONFIG_PATH", home / "config.json"):
+                        core.Config(language=language, password='"language": "en"').save()
+                out = subprocess.run([sys.executable, "-c", code, DLL], capture_output=True, encoding="utf-8", timeout=30,
+                                     env=os.environ | {"WIFISHARE_PIPE": "WiFiShare-nie-je", "PYTHONIOENCODING": "utf-8", "WIFISHARE_HOME": str(home)})
+                self.assertEqual(out.stdout.split("\n")[:2], [f"8 {text}", "True 18"], out.stderr)
 
 
 if __name__ == "__main__":

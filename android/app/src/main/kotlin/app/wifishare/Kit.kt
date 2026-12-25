@@ -149,8 +149,8 @@ private fun Modifier.onFocusLost(had: () -> Boolean, set: (Boolean) -> Unit, los
 
 /* ---------- konektor ---------- */
 
-private val LEFT = PathParser().parsePathString("M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z").toPath()
-private val RIGHT = PathParser().parsePathString("M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z").toPath()
+private val LEFT by lazy { PathParser().parsePathString("M16 12h14v11h8v18h-8v11H16A12 12 0 0 1 4 40V24a12 12 0 0 1 12-12z").toPath() }
+private val RIGHT by lazy { PathParser().parsePathString("M34 12h14a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H34v-7h8V19h-8z").toPath() }
 
 /** [apart] 0 = spojený, 1 = rozpojený. */
 fun DrawScope.plug(left: Color, right: Color, apart: Float) {
@@ -174,7 +174,7 @@ fun Gate(armed: Boolean, live: Boolean, modifier: Modifier = Modifier, toggle: (
     val l by animateColorAsState(if (armed) t.read else Color(0xff85878d), tween(200), label = "l")
     val r by animateColorAsState(if (armed) t.write else Color(0xff85878d), tween(200), label = "r")
     Box(modifier.size(124.dp).clip(RoundedCornerShape(32.dp)).background(plate)
-        .toggleable(armed, role = Role.Switch, onValueChange = { toggle() }).semantics { contentDescription = "Zdieľanie" }, Alignment.Center) {
+        .toggleable(armed, role = Role.Switch, onValueChange = { toggle() }).semantics { contentDescription = tr("Zdieľanie") }, Alignment.Center) {
         Canvas(Modifier.size(80.dp)) { plug(l, r, apart) }
     }
 }
@@ -275,45 +275,45 @@ fun size(b: Long): String = when {
     b < 1L shl 30 -> unit(b / 1048576.0, "MB")
     else -> unit(b / 1073741824.0, "GB")
 }
-private fun unit(v: Double, u: String) = String.format(SK, if (v < 10) "%.1f" else "%.0f", v).removeSuffix(",0") + " " + u
-fun eta(sec: Long) = if (sec < 60) "${maxOf(1, sec)} s" else if (sec < 5400) "${(sec + 30) / 60} min" else String.format(SK, "%.1f h", sec / 3600.0)
+private fun unit(v: Double, u: String) = String.format(LOC, if (v < 10) "%.1f" else "%.0f", v).removeSuffix(",0").removeSuffix(".0") + " " + u
+fun eta(sec: Long) = if (sec < 60) "${maxOf(1, sec)} s" else if (sec < 5400) "${(sec + 30) / 60} min" else String.format(LOC, "%.1f h", sec / 3600.0)
 fun base(p: String) = p.substringAfterLast('/')
 fun percentOf(t: TransferView): Int = if (t.state == TState.DONE) 100 else if (t.bytes > 0) (t.bytesDone * 100 / t.bytes).toInt().coerceIn(0, 99) else 0
 private fun partly(t: TransferView) = t.errors.isNotEmpty() && t.errors.all { it.first.isNotEmpty() }
 /** Nič sa neposielalo, všetko už v cieli bolo. */
 fun allThere(t: TransferView) = t.state == TState.DONE && t.errors.isEmpty() && t.files > 0 && t.skipped == t.files
 fun result(t: TransferView) = when {
-    t.state == TState.FAILED -> if (partly(t)) "Nič sa neprenieslo" else "Prenos sa prerušil"
-    t.errors.isNotEmpty() -> "Časť sa nepreniesla"
-    allThere(t) -> if (t.up) "Na druhom zariadení už je" else "V telefóne už je"
-    else -> if (t.up) "Poslané" else "Stiahnuté"
+    t.state == TState.FAILED -> if (partly(t)) tr("Nič sa neprenieslo") else tr("Prenos sa prerušil")
+    t.errors.isNotEmpty() -> tr("Časť sa nepreniesla")
+    allThere(t) -> if (t.up) tr("Na druhom zariadení už je") else tr("V telefóne už je")
+    else -> if (t.up) tr("Poslané") else tr("Stiahnuté")
 }
 /** Popis tlačidla na opakovanie. Null, ak zdroj zmizol a opakovať nie je čo. */
 fun again(t: TransferView): String? = when {
     t.state == TState.DONE && t.errors.isEmpty() -> null
     t.up && t.files == 0 && t.errors.firstOrNull() == ("" to "notfound") -> null
-    partly(t) || t.files == 0 -> "Skúsiť znova"
-    else -> "Pokračovať"
+    partly(t) || t.files == 0 -> tr("Skúsiť znova")
+    else -> tr("Pokračovať")
 }
 const val APP = "Patrik's WiFi Share"
-val SK: java.util.Locale = java.util.Locale.forLanguageTag("sk-SK")
-fun files(n: Int) = "$n " + if (n == 1) "súbor" else if (n in 2..4) "súbory" else "súborov"
+val LOC: java.util.Locale get() = java.util.Locale.forLanguageTag(when (lang) { "en" -> "en-GB"; "cs" -> "cs-CZ"; else -> "sk-SK" })
+fun files(n: Int) = "$n " + when (lang) { "en" -> if (n == 1) "file" else "files"; "cs" -> if (n == 1) "soubor" else if (n in 2..4) "soubory" else "souborů"; else -> if (n == 1) "súbor" else if (n in 2..4) "súbory" else "súborov" }
 
 fun why(code: String?): String = when (code) {
-    "offline" -> "Zariadenie nie je dostupné"
-    "mismatch" -> "Na tejto adrese je iné zariadenie než to prepojené. Spojenie je zrušené."
-    "unpaired" -> "Druhé zariadenie ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova."
-    "denied" -> "Druhé zariadenie to nedovoľuje"
-    "notfound" -> "Už tam nie je"
-    "exists" -> "Súbor s týmto názvom tam už je"
-    "badpath" -> "Tento názov sa tu nedá použiť"
-    "busy" -> "Zariadenie je zaneprázdnené, skús to o chvíľu"
-    "rejected" -> "Druhá strana to odmietla"
-    "timeout" -> "Zariadenie neodpovedá"
-    "closed" -> "Spojenie sa prerušilo"
-    "nospace" -> "Nie je dosť miesta"
-    "changed" -> "Súbor sa medzitým zmenil"
-    "unsupported" -> "Druhé zariadenie to ešte nevie. Aktualizuj na ňom $APP."
-    "badrequest" -> "Zariadenia si nerozumejú. Aktualizuj $APP na oboch."
-    else -> "Čítanie alebo zápis zlyhal"
+    "offline" -> tr("Zariadenie nie je dostupné")
+    "mismatch" -> tr("Na tejto adrese je iné zariadenie než to prepojené. Spojenie je zrušené.")
+    "unpaired" -> tr("Druhé zariadenie ťa už nemá medzi prepojenými. Zruš prepojenie a prepoj ich znova.")
+    "denied" -> tr("Druhé zariadenie to nedovoľuje")
+    "notfound" -> tr("Už tam nie je")
+    "exists" -> tr("Súbor s týmto názvom tam už je")
+    "badpath" -> tr("Tento názov sa tu nedá použiť")
+    "busy" -> tr("Zariadenie je zaneprázdnené, skús to o chvíľu")
+    "rejected" -> tr("Druhá strana to odmietla")
+    "timeout" -> tr("Zariadenie neodpovedá")
+    "closed" -> tr("Spojenie sa prerušilo")
+    "nospace" -> tr("Nie je dosť miesta")
+    "changed" -> tr("Súbor sa medzitým zmenil")
+    "unsupported" -> tr("Druhé zariadenie to ešte nevie. Aktualizuj na ňom {0}.", APP)
+    "badrequest" -> tr("Zariadenia si nerozumejú. Aktualizuj {0} na oboch.", APP)
+    else -> tr("Čítanie alebo zápis zlyhal")
 }

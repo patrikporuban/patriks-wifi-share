@@ -37,7 +37,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import identity
+import lang
 import mdns
+from lang import tr
 
 log = logging.getLogger("wifishare")
 
@@ -114,7 +116,7 @@ def shown_name(instance: str, txt: dict) -> str:
 
 
 def files_text(n: int) -> str:
-    return f"{n} {'súbor' if n == 1 else 'súbory' if n < 5 else 'súborov'}"
+    return lang.files(n)
 
 
 def pair_commit(na: bytes) -> str:
@@ -965,7 +967,7 @@ class Session:
         if not self.node._note_allowed(self.fp):
             raise FastError("busy")
         self.node._emit("note", {"fp": self.fp, "name": self.name, "text": text})
-        self.node._activity("note", f"{self.name}: prišiel text")      # obsah do záznamu nepatrí
+        self.node._activity("note", tr("{0}: prišiel text", self.name))      # obsah do záznamu nepatrí
         self.wire.put({"ok": True})
 
     def _thumb(self, msg: dict) -> None:
@@ -1202,7 +1204,7 @@ class Session:
         full = self._own(split_path(msg.get("path")))
         os.lstat(full)
         _remove(full, self.alive)
-        self.node._activity("blocked", f"{self.name}: zmazané {msg['path']}")
+        self.node._activity("blocked", tr("{0}: zmazané {1}", self.name, msg["path"]))
         self.wire.put({"ok": True})
 
     def _rename(self, msg: dict) -> None:
@@ -1577,7 +1579,7 @@ class FastNode:
                 threading.Thread(target=self._accept, args=(self._listener, self._epoch), daemon=True,
                                  name="fast").start()
             except (OSError, OverflowError) as e:
-                self.error = f"Port {port} sa nedá použiť: {getattr(e, 'strerror', None) or e}"
+                self.error = tr("Port {0} sa nedá použiť: {1}", port, getattr(e, 'strerror', None) or e)
             self._announce()
             threading.Thread(target=self._housekeep, args=(self._quit,), daemon=True, name="fast-tick").start()
 
@@ -1743,7 +1745,7 @@ class FastNode:
                     sock.close()
                     if time.monotonic() - self._warned.get(ip, -1e9) > 60 and len(self._warned) < 1000:
                         self._warned[ip] = time.monotonic()
-                        self._activity("blocked", f"Odmietnuté {ip} (mimo lokálnej siete)")
+                        self._activity("blocked", tr("Odmietnuté {0} (mimo lokálnej siete)", ip))
                     continue
                 session = Session(self, sock, ip)
                 with self._lock:
@@ -1777,7 +1779,7 @@ class FastNode:
                 session.name, session.kind = self._paired[fp]["name"], self._paired[fp]["kind"]
         last = self._last.get(fp)
         if first and (not last or time.monotonic() - last.left > 60):
-            self._activity("login", f"{session.name} sa pripojil")
+            self._activity("login", tr("{0} sa pripojil", session.name))
         return True
 
     def _closing(self, session: Session) -> bool:
@@ -2201,8 +2203,8 @@ class FastNode:
             try:
                 if got != fp:
                     code = "mismatch"
-                    self._activity("blocked", f"Na adrese {addr} je iné zariadenie, nie {self._paired[fp]['name']}"
-                                   if fp in self._paired else f"Na adrese {addr} je iné zariadenie")
+                    self._activity("blocked", tr("Na adrese {0} je iné zariadenie, nie {1}", addr, self._paired[fp]['name'])
+                                   if fp in self._paired else tr("Na adrese {0} je iné zariadenie", addr))
                     raise Closed("iný odtlačok")
                 wire.fp = fp
                 info = self._hello(wire)

@@ -177,11 +177,12 @@ object Core {
         o.objects("folders")?.forEach { f ->
             folders.add(Folder(f.text("id") ?: return@forEach, f.text("name") ?: return@forEach, Mode.of(f.text("mode")) ?: Mode.READ, f.bool("on") == true, f.text("tree")))
         }
-        if (folders.none { it.tree == null }) folders.add(0, Folder("inbox", "Prijaté", Mode.UPLOAD, true, null))
+        if (folders.none { it.tree == null }) folders.add(0, Folder("inbox", INBOX, Mode.UPLOAD, true, null))
         o.child("networks")?.forEach { (k, v) -> if (v is Boolean) networks[k] = v }
         byName = o.bool("byName") == true
         find = o.bool("find") != false
         view3d = o.bool("view3d") == true
+        lang = o.text("lang")?.takeIf { it in LANGS } ?: "sk"
         news = o.bool("news") != false
         newsAt = o.long("newsAt") ?: 0
         newest = o.text("newest")
@@ -197,7 +198,7 @@ object Core {
         val out = f.startWrite()
         try {
             out.write(Json.bytes(mapOf(
-                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "news" to news, "newsAt" to newsAt, "newest" to newest, "backup" to Backups.set.json(), "networks" to networks.toMap(),
+                "ownName" to ownName, "look" to node.look.json(), "shareLook" to node.shareLook, "byName" to byName, "find" to find, "view3d" to view3d, "lang" to lang, "news" to news, "newsAt" to newsAt, "newest" to newest, "backup" to Backups.set.json(), "networks" to networks.toMap(),
                 "folders" to folders.map { mapOf("id" to it.id, "name" to it.name, "mode" to it.mode.id, "on" to it.on, "tree" to it.tree) },
                 "paired" to paired.map { mapOf("fp" to it.fp, "cert" to it.cert, "name" to it.name, "kind" to it.kind, "paired_at" to it.pairedAt, "addr" to it.addr, "port" to it.port) },
             )))
@@ -264,6 +265,13 @@ object Core {
     }
 
     fun setView3d(on: Boolean) = run { view3d = on; save(); refresh() }
+    /** Priečinok na prijaté sa premenuje len vtedy, keď má ešte pôvodný názov. */
+    fun changeLang(to: String) = run {
+        val i = folders.indexOfFirst { it.tree == null }; val before = tr(INBOX)
+        lang = to
+        if (i >= 0 && folders[i].name == before) folders[i] = folders[i].copy(name = freeName(tr(INBOX), folders[i].id))
+        save(); ShareService.renamed(app); apply(); refresh()
+    }
     fun setFind(on: Boolean) = run { find = on; save(); announce(); browse(); refresh() }
 
     private fun browse() {
@@ -321,12 +329,12 @@ object Core {
         catch (_: SecurityException) { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         if (folders.any { it.tree == uri.toString() }) return@run
         val shown = try { SafFs(app, uri, times).stat(emptyList())?.name } catch (_: Exception) { null }
-        folders.add(Folder("f" + System.currentTimeMillis(), freeName(shown ?: "Priečinok", null), Mode.READ, true, uri.toString()))
+        folders.add(Folder("f" + System.currentTimeMillis(), freeName(shown ?: tr("Priečinok"), null), Mode.READ, true, uri.toString()))
         foldersChanged()
     }
 
     private fun freeName(wanted: String, id: String?): String {
-        val base = Paths.cleanName(wanted.map { if (it in "\\/:*?\"<>|") ' ' else it }.joinToString("")).trimEnd('.', ' ').ifEmpty { "Priečinok" }
+        val base = Paths.cleanName(wanted.map { if (it in "\\/:*?\"<>|") ' ' else it }.joinToString("")).trimEnd('.', ' ').ifEmpty { tr("Priečinok") }
         var name = base
         var n = 2
         while (folders.any { it.id != id && it.name.equals(name, true) } || !Paths.okPart(name, true)) name = "$base ${n++}"
@@ -444,22 +452,22 @@ object Core {
         when (e) {
             is Event.LookChanged -> save()
             is Event.PairRequest -> { byCode = false; sound("network"); if (!visible) ShareService.askPair(app, e.name) }
-            is Event.PairedWith -> { ShareService.cancelPair(app); sound("join"); note("login", "Prepojené: ${e.name}"); if (byCode) { byCode = false; notice = "Prepojené: ${e.name}" } }
+            is Event.PairedWith -> { ShareService.cancelPair(app); sound("join"); note("login", tr("Prepojené: {0}", e.name)); if (byCode) { byCode = false; notice = tr("Prepojené: {0}", e.name) } }
             is Event.Note -> {
                 notes = (notes + Note(++noteId, e.name, e.text)).takeLast(20)
                 sound("join")
-                note("login", "Text od: ${e.name}")
+                note("login", tr("Text od: {0}", e.name))
                 if (!visible) ShareService.tellNote(app, e.name)
             }
-            is Event.Unpaired -> { note("login", "Zrušené prepojenie: ${e.name}"); Backups.unpaired() }
+            is Event.Unpaired -> { note("login", tr("Zrušené prepojenie: {0}", e.name)); Backups.unpaired() }
             is Event.Activity -> when (e.kind) {
-                "login" -> { sound("join"); note("login", "${e.who} sa pripája") }
-                else -> note(e.kind, (if (e.kind == "up") "Od ${e.who}: " else "Pre ${e.who}: ") + e.file?.substringAfterLast('/'))
+                "login" -> { sound("join"); note("login", tr("{0} sa pripája", e.who)) }
+                else -> note(e.kind, (if (e.kind == "up") tr("Od {0}: ", e.who) else tr("Pre {0}: ", e.who)) + e.file?.substringAfterLast('/'))
             }
             is Event.TransferDone -> {
                 last[e.view.fp] = e.view.id
-                if (visible && allThere(e.view)) notice = if (e.view.up) (if (e.view.files == 1) "Tento súbor už na druhom zariadení je" else "Všetky tieto súbory už na druhom zariadení sú")
-                    else if (e.view.files == 1) "Tento súbor už v telefóne máš" else "Všetky tieto súbory už v telefóne máš"
+                if (visible && allThere(e.view)) notice = if (e.view.up) (if (e.view.files == 1) tr("Tento súbor už na druhom zariadení je") else tr("Všetky tieto súbory už na druhom zariadení sú"))
+                    else if (e.view.files == 1) tr("Tento súbor už v telefóne máš") else tr("Všetky tieto súbory už v telefóne máš")
                 if (e.view.state == TState.DONE) sound("done")
             }
             is Event.PairingChanged -> if (node.pairView() == null || node.pairView()?.stage == PairStage.FAILED) ShareService.cancelPair(app)
@@ -497,12 +505,12 @@ object Core {
         ended.entries.removeAll { (id, until) -> until < now || id in ran || all.none { it.id == id } }
         val own = all.filter { it.id in ran || it.id in ended }.map { t ->
             val run = t.state == TState.RUNNING
-            Move(t.id, t.id, run, t.up, if (run) base(t.name).ifEmpty { "Pripravujem" } else result(t),
-                (node.find(t.fp)?.name ?: "Zariadenie") + if (!run) "" else if (t.up) ", posielam" else ", sťahujem", percentOf(t), if (run) t.rate else 0,
+            Move(t.id, t.id, run, t.up, if (run) base(t.name).ifEmpty { tr("Pripravujem") } else result(t),
+                (node.find(t.fp)?.name ?: tr("Zariadenie")) + if (!run) "" else if (t.up) tr(", posielam") else tr(", sťahujem"), percentOf(t), if (run) t.rate else 0,
                 if (run && t.rate > 0) (t.bytes - t.bytesDone) / t.rate else 0)
         }
         for (c in clients) if (c.active && c.file != null)
-            seen["${c.fp} ${c.up}"] = Move("c${c.fp} ${c.up}", null, true, c.up, base(c.file!!), c.name + if (c.up) " nahráva" else " sťahuje", c.percent, c.rate, 0) to now + 3000
+            seen["${c.fp} ${c.up}"] = Move("c${c.fp} ${c.up}", null, true, c.up, base(c.file!!), c.name + if (c.up) tr(" nahráva") else tr(" sťahuje"), c.percent, c.rate, 0) to now + 3000
         seen.entries.removeAll { (key, v) -> v.second < now || clients.none { key.startsWith(it.fp) } }
         return own + seen.values.map { it.first }
     }
@@ -518,19 +526,19 @@ object Core {
             val failed = transfers.firstOrNull { it.id == last[p.fp] && it.state == TState.FAILED }
             val percent = t?.let(::percentOf) ?: c?.takeIf { it.active }?.percent
             val sub = when {
-                t != null -> (if (t.up) "Posielam" else "Sťahujem") + (if (percent != null) " $percent %" else "") + if (t.name.isEmpty()) "" else ", " + base(t.name)
-                c?.active == true -> (if (c.up) "Nahráva " else "Sťahuje ") + base(c.file ?: "") + if (percent != null && percent < 100) ", $percent %" else ""
+                t != null -> (if (t.up) tr("Posielam") else tr("Sťahujem")) + (if (percent != null) " $percent %" else "") + if (t.name.isEmpty()) "" else ", " + base(t.name)
+                c?.active == true -> (if (c.up) tr("Nahráva ") else tr("Sťahuje ")) + base(c.file ?: "") + if (percent != null && percent < 100) ", $percent %" else ""
                 failed != null -> result(failed)
-                c?.file != null -> "Naposledy ${base(c.file!!)}"
+                c?.file != null -> tr("Naposledy {0}", base(c.file!!))
                 c != null || near != null || node.recent(p.fp) -> "Online"
-                !find && p.addr != null -> "Ťuknutím sa pripojíš"
+                !find && p.addr != null -> tr("Ťuknutím sa pripojíš")
                 else -> "Offline"
             }
             Device(p.fp, p.fp, p.name, p.kind, c != null || near != null || t != null || node.recent(p.fp), sub, c?.share, c?.active == true || t != null, t?.up?.not() ?: (c?.up == true), percent, near?.addr ?: p.addr, near?.port ?: p.port)
         }
         Backups.seen { fp -> clients[fp] != null || node.found(fp) != null }
         val known = node.paired().map { it.fp.take(16) }.toSet()
-        val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, "Ťuknutím prepojíš", null, false, false, null, it.addr, it.port) }
+        val others = node.nearby.filter { it.id !in known }.map { Device(it.id, null, it.name, it.kind, true, tr("Ťuknutím prepojíš"), null, false, false, null, it.addr, it.port) }
         ui = Ui(status, armed, net != null, net?.name, serving?.let { it.ip.hostAddress + (node.port?.takeIf { p -> p != 2122 }?.let { p -> ":$p" } ?: "") }, folders.toList(),
             mine.sortedByDescending { it.online } + others, node.pairView(), transfers.reversed(), log.toList(), node.name, node.look, moves(transfers, clients.values.flatten()), node.shareLook, find, byName, networks.toMap(), view3d,
             byCode, news, if (news) newer(newest, installed) else null, Backups.view())

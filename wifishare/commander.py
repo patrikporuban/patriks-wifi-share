@@ -25,6 +25,7 @@ from ctypes import wintypes
 
 import fast
 from fast import Closed, FastError
+from lang import tr
 
 log = logging.getLogger("wifishare")
 MAX_REQUEST = 1 << 18
@@ -145,7 +146,7 @@ def device_names(devices: list[dict]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     used = set()
     for d in sorted(devices, key=lambda d: d["fp"]):
-        base = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", d["name"]).strip().rstrip(". ") or "Zariadenie"
+        base = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", d["name"]).strip().rstrip(". ") or tr("Zariadenie")
         name, n = base, 1
         while name.lower() in used:
             n += 1
@@ -182,10 +183,10 @@ class Session:
                     head, tail = out if isinstance(out, tuple) else (out or [], None)
                     answer = pack("ok", *head) + (struct.pack("<I", len(tail)) + tail if tail is not None else b"")
                 except FastError as e:
-                    answer = pack("err", e.code, ERRORS.get(e.code, ERRORS["io"]))
+                    answer = pack("err", e.code, tr(ERRORS.get(e.code, ERRORS["io"])))
                 except OSError as e:
                     code = fast.error_code(e)
-                    answer = pack("err", code, ERRORS.get(code, ERRORS["io"]))
+                    answer = pack("err", code, tr(ERRORS.get(code, ERRORS["io"])))
                 self.pipe.write(answer)
         except EOFError:
             pass

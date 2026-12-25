@@ -191,14 +191,14 @@ const Space = (() => {
     const was = live; live = s.status === "on"; armed = !!s.enabled; const reach = live || !!s.reach;      // reach: zariadenia sú dostupné aj bez zapnutého zdieľania (mobil)
     const flowing = new Map(s.devices.filter((d) => d.active && d.share).map((d) => [d.share, d.direction])), kind = (sh) => (sh.mode === "read" ? "read" : "write");
     const left = s.shares.map((sh, i) => { const ok = sh.enabled && sh.exists; return { key: "s" + sh.path, shape: "folder", name: sh.name, link: live && ok, dim: !ok, color: kind(sh), flow: live && ok ? flowing.get(sh.path) : null,
-      html: `<b>${esc(sh.name)}</b><span class="${sh.exists ? "" : "bad"}">${!sh.exists ? "Priečinok sa nenašiel" : sh.enabled ? MODES[sh.mode][0] : "Vypnutý"}</span>`, act: ["openshare", i] }; });
+      html: `<b>${esc(sh.name)}</b><span class="${sh.exists ? "" : "bad"}">${!sh.exists ? _("Priečinok sa nenašiel") : sh.enabled ? MODES[sh.mode][0] : _("Vypnutý")}</span>`, act: ["openshare", i] }; });
     const shapeOf = (k) => (k === "android" ? "phone" : k === "windows" ? "screen" : "box");
     const right = rows.map((d) => { const p = s.paired.find((x) => x.fp === d.key), sh = s.shares.find((x) => x.path === d.share);
       return { key: "d" + d.key, shape: d.fast ? shapeOf(p?.kind) : "box", name: d.name, link: reach && d.online, dim: !d.online, color: d.mine ? (d.mine.direction === "up" ? "write" : "read") : sh ? kind(sh) : "read", flow: reach && d.active ? d.direction : null,
         pct: d.active ? (d.mine ? percent(d.mine) : d.percent) : null, html: `<b>${esc(d.name)}</b><span class="${d.broken && !d.active ? "bad" : ""}">${esc(doing(d))}</span>`, act: d.fast ? ["peer", d.key] : null }; });
     const pr = s.pairing && ["connecting", "compare", "waiting"].includes(s.pairing.state) ? s.pairing : null; let beam = null;
-    if (reach) for (const d of s.nearby) { const n = { key: "n" + d.id, shape: shapeOf(d.kind), name: d.name, ghost: true, color: "read", html: `<b>${esc(d.name)}</b><i>Prepojiť</i>`, act: ["pair", d.id], label: `Prepojiť so zariadením ${d.name}` }; if (pr && !beam && d.name === pr.name) beam = n; right.push(n); }
-    if (pr && !beam && reach) right.push(beam = { key: "p", shape: shapeOf(pr.kind), name: pr.name, ghost: true, color: "read", html: `<b>${esc(pr.name)}</b><span>Prepája sa</span>`, act: null });
+    if (reach) for (const d of s.nearby) { const n = { key: "n" + d.id, shape: shapeOf(d.kind), name: d.name, ghost: true, color: "read", html: T`<b>${esc(d.name)}</b><i>Prepojiť</i>`, act: ["pair", d.id], label: T`Prepojiť so zariadením ${d.name}` }; if (pr && !beam && d.name === pr.name) beam = n; right.push(n); }
+    if (pr && !beam && reach) right.push(beam = { key: "p", shape: shapeOf(pr.kind), name: pr.name, ghost: true, color: "read", html: T`<b>${esc(pr.name)}</b><span>Prepája sa</span>`, act: null });
     if (beam) beam.beam = true;
     // vzadu tie, čo tu nie sú, potom nájdené a vpredu pripojené
     const back = (d) => (d.dim ? 0 : d.ghost ? 1 : 2); outer = Math.max(layout(left, -1), layout([...right].sort((a, b) => back(a) - back(b)), 1));

@@ -28,22 +28,22 @@ import java.util.Date
 fun BackupSection(b: BackupView, asks: Asks, open: () -> Unit) {
     val t = th
     val s = b.set
-    Switch("Zálohovať fotky", "Nové fotky sa v domácej Wi-Fi samy skopírujú do tvojho počítača. V telefóne ani v počítači sa nič nemaže a neprepisuje.", s.on) { if (it) open() else Backups.turnOff() }
+    Switch(tr("Zálohovať fotky"), tr("Nové fotky sa v domácej Wi-Fi samy skopírujú do tvojho počítača. V telefóne ani v počítači sa nič nemaže a neprepisuje."), s.on) { if (it) open() else Backups.turnOff() }
     if (!s.on) return
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(t.part, RoundedCornerShape(10.dp)).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
         T("${s.share} / ${s.phone}", bold = true, lines = 2)
         if (b.run) {
-            T(if (b.total == 0) "Hľadám nové fotky" else "Zálohujem, hotové ${b.at} z ${b.total}", size = 14, color = t.soft)
-            Bar(b.percent, t.write, "Záloha")
+            T(if (b.total == 0) tr("Hľadám nové fotky") else tr("Zálohujem, hotové {0} z {1}", b.at, b.total), size = 14, color = t.soft)
+            Bar(b.percent, t.write, tr("Záloha"))
         } else {
-            T("Zálohované: ${b.done}" + (b.waiting?.let { ", čaká: $it" } ?: ""), size = 14, color = t.soft)
+            T(tr("Zálohované: {0}", b.done) + (b.waiting?.let { tr(", čaká: {0}", it) } ?: ""), size = 14, color = t.soft)
             if (b.why != null) T(b.why, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, size = 14, color = if (s.reason in HELD || s.reason == "nospace" || s.reason == "unpaired") t.bad else t.soft)
         }
-        T(if (s.last == 0L) "Zatiaľ žiadna dokončená záloha" else "Naposledy úspešne " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, SK).format(Date(s.last)), size = 14, color = t.soft)
+        T(if (s.last == 0L) tr("Zatiaľ žiadna dokončená záloha") else tr("Naposledy úspešne ") + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, LOC).format(Date(s.last)), size = 14, color = t.soft)
         if (b.access(s.videos) == Access.SOME) Chosen(s.videos, asks) {}
         FlowRow(Modifier.padding(top = 10.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            if (b.run) Btn("Zastaviť") { Backups.stop() } else Btn("Zálohovať teraz", go = true) { Backups.now() }
-            Btn("Upraviť", onClick = open)
+            if (b.run) Btn(tr("Zastaviť")) { Backups.stop() } else Btn(tr("Zálohovať teraz"), go = true) { Backups.now() }
+            Btn(tr("Upraviť"), onClick = open)
         }
     }
 }
@@ -51,10 +51,10 @@ fun BackupSection(b: BackupView, asks: Asks, open: () -> Unit) {
 /** Android 14 a novší: povolené sú len vybrané položky. */
 @Composable
 private fun Chosen(videos: Boolean, asks: Asks, changed: () -> Unit) {
-    T("Android dovolil len niektoré fotky, zálohujú sa iba tie. Nové sa nepridajú samy, kým nepovolíš všetky.", Modifier.padding(top = 8.dp), size = 14)
+    T(tr("Android dovolil len niektoré fotky, zálohujú sa iba tie. Nové sa nepridajú samy, kým nepovolíš všetky."), Modifier.padding(top = 8.dp), size = 14)
     FlowRow(Modifier.offset(x = (-6).dp), Arrangement.spacedBy(12.dp)) {
-        Link("Zmeniť výber") { asks.photos(videos, changed) }
-        Link("Povoliť všetky v nastaveniach") { asks.settings() }
+        Link(tr("Zmeniť výber")) { asks.photos(videos, changed) }
+        Link(tr("Povoliť všetky v nastaveniach")) { asks.settings() }
     }
 }
 
@@ -96,59 +96,59 @@ fun BackupPanel(ui: Ui, asks: Asks, close: () -> Unit, say: (String) -> Unit) {
     val ready = computers.any { it.fp == fp } && share.isNotEmpty() && known && access != Access.NONE && chosen.isNotEmpty()
 
     Column(Modifier.fillMaxSize()) {
-        Head("Zálohovať fotky", close)
+        Head(tr("Zálohovať fotky"), close)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            T("Do ktorého počítača", bold = true)
-            if (computers.isEmpty()) T("Najprv prepoj počítač na hlavnej obrazovke, potom sa sem vráť.", Modifier.padding(top = 6.dp), color = t.soft)
+            T(tr("Do ktorého počítača"), bold = true)
+            if (computers.isEmpty()) T(tr("Najprv prepoj počítač na hlavnej obrazovke, potom sa sem vráť."), Modifier.padding(top = 6.dp), color = t.soft)
             computers.forEach { d -> Choice(d.name, fp == d.fp, t.write) { if (fp != d.fp) { fp = d.fp!!; share = if (fp == old.fp) old.share else "" } } }
 
             if (fp.isNotEmpty()) {
-                Title("Do ktorého priečinka")
+                Title(tr("Do ktorého priečinka"))
                 val list = shares
                 when {
-                    error != null -> { T(why(error), color = t.soft); Link("Skúsiť znova", Modifier.offset(x = (-6).dp)) { turn++ } }
-                    list == null -> T("Načítavam", color = t.soft)
+                    error != null -> { T(why(error), color = t.soft); Link(tr("Skúsiť znova"), Modifier.offset(x = (-6).dp)) { turn++ } }
+                    list == null -> T(tr("Načítavam"), color = t.soft)
                     else -> {
-                        if (list.isEmpty()) T("Počítač nezdieľa žiadny priečinok, do ktorého sa dá nahrávať. Nastav v ňom pri niektorom „${MODES[Mode.UPLOAD]}“.", color = t.soft)
-                        else if (share.isNotEmpty() && !known) T("Priečinok $share už nie je dostupný na nahrávanie.", color = t.bad)
+                        if (list.isEmpty()) T(tr("Počítač nezdieľa žiadny priečinok, do ktorého sa dá nahrávať. Nastav v ňom pri niektorom „{0}“.", tr(MODES.getValue(Mode.UPLOAD))), color = t.soft)
+                        else if (share.isNotEmpty() && !known) T(tr("Priečinok {0} už nie je dostupný na nahrávanie.", share), color = t.bad)
                         list.forEach { i -> Choice(i.name, share == i.name, t.write) { share = i.name } }
-                        if (list.isEmpty() || !known && share.isNotEmpty()) Link("Skúsiť znova", Modifier.offset(x = (-6).dp)) { turn++ }
+                        if (list.isEmpty() || !known && share.isNotEmpty()) Link(tr("Skúsiť znova"), Modifier.offset(x = (-6).dp)) { turn++ }
                     }
                 }
-                if (share.isNotEmpty()) T("Fotky budú v priečinku $share / ${if (old.fp == fp && old.share == share) old.phone else ui.name}, rozdelené podľa mesiacov.", Modifier.padding(top = 4.dp), size = 14, color = t.soft)
+                if (share.isNotEmpty()) T(tr("Fotky budú v priečinku {0} / {1}, rozdelené podľa mesiacov.", share, if (old.fp == fp && old.share == share) old.phone else ui.name), Modifier.padding(top = 4.dp), size = 14, color = t.soft)
             }
 
-            Title("Čo zálohovať")
-            Choice("Len fotky", !videos, t.write) { videos = false }
-            Choice("Fotky a videá", videos, t.write) { videos = true }
+            Title(tr("Čo zálohovať"))
+            Choice(tr("Len fotky"), !videos, t.write) { videos = false }
+            Choice(tr("Fotky a videá"), videos, t.write) { videos = true }
 
-            Title("Albumy")
+            Title(tr("Albumy"))
             when (access) {
                 Access.NONE -> {
-                    T(if (refused) "Bez povolenia na fotky sa zálohovať nedá. Zapneš ho v nastaveniach appky." else
-                        "Android sa teraz opýta na fotky. Appka ich len číta a kopíruje do tvojho počítača, miesto odfotenia potrebuje iba na to, aby v kópii ostalo.", Modifier.padding(bottom = 10.dp), color = t.soft)
-                    Btn(if (refused) "Otvoriť nastavenia" else "Povoliť prístup k fotkám") {
+                    T(if (refused) tr("Bez povolenia na fotky sa zálohovať nedá. Zapneš ho v nastaveniach appky.") else
+                        tr("Android sa teraz opýta na fotky. Appka ich len číta a kopíruje do tvojho počítača, miesto odfotenia potrebuje iba na to, aby v kópii ostalo."), Modifier.padding(bottom = 10.dp), color = t.soft)
+                    Btn(if (refused) tr("Otvoriť nastavenia") else tr("Povoliť prístup k fotkám")) {
                         if (refused) asks.settings() else asks.photos(videos) { if (Media.access(ctx, videos) == Access.NONE && !asks.canAskPhotos()) refused = true }
                     }
                 }
                 Access.SOME -> Chosen(videos, asks) { look++ }
                 Access.ALL -> {
                     val all = found
-                    if (all == null) T("Načítavam", color = t.soft) else {
+                    if (all == null) T(tr("Načítavam"), color = t.soft) else {
                         val list = remember(all, videos) { albums(all, videos, old.albums) }
-                        list.forEach { a -> key(a.path) { Check(albumName(a.path, list), if (videos) "Fotky: ${a.photos}, videá: ${a.videos}" else "Fotky: ${a.photos}", a.path in chosen) { chosen = if (it) chosen + a.path else chosen - a.path } } }
+                        list.forEach { a -> key(a.path) { Check(albumName(a.path, list), if (videos) tr("Fotky: {0}, videá: {1}", a.photos, a.videos) else tr("Fotky: {0}", a.photos), a.path in chosen) { chosen = if (it) chosen + a.path else chosen - a.path } } }
                     }
                 }
             }
 
-            Title("Kedy")
-            T("Samo, keď je telefón v rovnakej Wi-Fi ako počítač. Cez mobilné dáta ani VPN nikdy.", color = t.soft)
-            Switch("Len pri nabíjaní", "Zálohovať teraz funguje aj bez nabíjačky", charging) { charging = it }
+            Title(tr("Kedy"))
+            T(tr("Samo, keď je telefón v rovnakej Wi-Fi ako počítač. Cez mobilné dáta ani VPN nikdy."), color = t.soft)
+            Switch(tr("Len pri nabíjaní"), tr("Zálohovať teraz funguje aj bez nabíjačky"), charging) { charging = it }
             Spacer(Modifier.height(12.dp))
         }
-        Btn(if (old.on) "Uložiť" else "Zapnúť zálohovanie", Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(), go = true, enabled = ready) {
+        Btn(if (old.on) tr("Uložiť") else tr("Zapnúť zálohovanie"), Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(), go = true, enabled = ready) {
             Backups.configure(fp, share, videos, chosen, charging)
-            say(if (old.on) "Uložené" else if (charging) "Záloha začne pri nabíjaní" else "Zálohujem")
+            say(if (old.on) tr("Uložené") else if (charging) tr("Záloha začne pri nabíjaní") else tr("Zálohujem"))
             close()
         }
     }

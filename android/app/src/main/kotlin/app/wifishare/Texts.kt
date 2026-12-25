@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-const val TOO_LONG = "Text je pridlhý, naraz sa dá poslať najviac 64 kB"
+val TOO_LONG get() = tr("Text je pridlhý, naraz sa dá poslať najviac 64 kB")
 /** Dlhší text by na obrazovke zdržiaval; kopíruje sa vždy celý. */
 private const val SHOWN = 4000
 
@@ -68,14 +68,14 @@ fun TextPanel(ui: Ui, fp: String?, first: String, close: () -> Unit, say: (Strin
         scope.launch {
             val error = withContext(Dispatchers.IO) { try { Core.sendText(who, text.text); null } catch (e: FastError) { e.code } }
             sending = false
-            if (error == null) { say("Text je na zariadení ${name ?: ""}".trim()); close() } else say(why(error))
+            if (error == null) { say(tr("Text je na zariadení {0}", name ?: "").trim()); close() } else say(why(error))
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Head(if (fp != null && name != null) "Text pre $name" else "Poslať text", close)
+        Head(if (fp != null && name != null) tr("Text pre {0}", name) else tr("Poslať text"), close)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(10.dp)) {
             if (fp == null) {
-                T(if (paired.isEmpty()) "Najprv prepoj druhé zariadenie na hlavnej obrazovke, potom skús poslať znova." else "Vyber zariadenie", color = t.soft)
+                T(if (paired.isEmpty()) tr("Najprv prepoj druhé zariadenie na hlavnej obrazovke, potom skús poslať znova.") else tr("Vyber zariadenie"), color = t.soft)
                 Column(Modifier.selectableGroup(), Arrangement.spacedBy(10.dp)) {
                     paired.forEach { d ->
                         val on = d.fp == to
@@ -88,14 +88,14 @@ fun TextPanel(ui: Ui, fp: String?, first: String, close: () -> Unit, say: (Strin
                 }
             }
             BasicTextField(text, { if (it.text.length <= TEXT_MAX) text = it else say(TOO_LONG) },
-                Modifier.fillMaxWidth().heightIn(min = 120.dp).background(t.well, RoundedCornerShape(8.dp)).semantics { contentDescription = "Text alebo odkaz" },
+                Modifier.fillMaxWidth().heightIn(min = 120.dp).background(t.well, RoundedCornerShape(8.dp)).semantics { contentDescription = tr("Text alebo odkaz") },
                 enabled = !sending, textStyle = TextStyle(color = t.text, fontSize = 16.sp, lineHeight = 22.sp), cursorBrush = SolidColor(t.link),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorationBox = { inner -> Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { if (text.text.isEmpty()) T("Text alebo odkaz", color = t.soft.copy(alpha = .7f)); inner() } })
+                decorationBox = { inner -> Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) { if (text.text.isEmpty()) T(tr("Text alebo odkaz"), color = t.soft.copy(alpha = .7f)); inner() } })
             if (long) T(TOO_LONG, size = 14, color = t.bad)
-            Link("Vložiť zo schránky", Modifier.offset(x = (-6).dp)) { pasted(ctx)?.let(::insert) ?: say("V schránke nie je text") }
+            Link(tr("Vložiť zo schránky"), Modifier.offset(x = (-6).dp)) { pasted(ctx)?.let(::insert) ?: say(tr("V schránke nie je text")) }
         }
-        Btn(if (sending) "Posielam" else "Poslať", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), go = true,
+        Btn(if (sending) tr("Posielam") else tr("Poslať"), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), go = true,
             enabled = !sending && to != null && text.text.isNotBlank() && !long) { send() }
     }
 }
@@ -124,22 +124,22 @@ fun NoteCard(n: Note, more: Int, say: (String) -> Unit) {
     LaunchedEffect(n.id) { focus.clearFocus(); delay(700); ready = true }
     Sheet({ Core.closeNotes(false) }) {
         T(n.who, size = 20, bold = true, lines = 2)
-        T("Text z tohto zariadenia", Modifier.padding(top = 2.dp), size = 14, color = t.soft)
+        T(tr("Text z tohto zariadenia"), Modifier.padding(top = 2.dp), size = 14, color = t.soft)
         val whole = n.links.singleOrNull() == n.text.trim()
         if (!whole) Column(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(max = 260.dp).background(t.well, RoundedCornerShape(12.dp)).verticalScroll(rememberScrollState()).padding(14.dp)) {
             T(remember(n.id) { shorten(n.text) })
         }
-        if (!whole && n.text.length > SHOWN) T("Toto je začiatok textu. Kopírovať skopíruje celý.", Modifier.padding(top = 6.dp), size = 14, color = t.soft)
+        if (!whole && n.text.length > SHOWN) T(tr("Toto je začiatok textu. Kopírovať skopíruje celý."), Modifier.padding(top = 6.dp), size = 14, color = t.soft)
         n.links.forEach { url ->
             Column(Modifier.padding(top = 14.dp).fillMaxWidth().background(t.part, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)) {
                 T(url, color = t.link)
-                Btn("Otvoriť", Modifier.padding(top = 10.dp).semantics { contentDescription = "Otvoriť $url" }, enabled = ready) { if (!browse(ctx, url)) say("Odkaz nemá čo otvoriť") }
+                Btn(tr("Otvoriť"), Modifier.padding(top = 10.dp).semantics { contentDescription = tr("Otvoriť {0}", url) }, enabled = ready) { if (!browse(ctx, url)) say(tr("Odkaz nemá čo otvoriť")) }
             }
         }
         FlowRow(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            Btn("Kopírovať", go = true, enabled = ready) { if (!copy(ctx, n.text)) say("Text sa nedá skopírovať") else if (Build.VERSION.SDK_INT < 33) say("Skopírované") }
-            Btn("Zavrieť", enabled = ready) { Core.closeNotes(false) }
-            if (more > 0) Btn("Zavrieť všetky (${more + 1})", enabled = ready) { Core.closeNotes(true) }
+            Btn(tr("Kopírovať"), go = true, enabled = ready) { if (!copy(ctx, n.text)) say(tr("Text sa nedá skopírovať")) else if (Build.VERSION.SDK_INT < 33) say(tr("Skopírované")) }
+            Btn(tr("Zavrieť"), enabled = ready) { Core.closeNotes(false) }
+            if (more > 0) Btn(tr("Zavrieť všetky ({0})", more + 1), enabled = ready) { Core.closeNotes(true) }
         }
     }
 }

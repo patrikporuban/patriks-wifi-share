@@ -97,7 +97,7 @@ fun Screen(ui: Ui, incoming: Incoming?, taken: () -> Unit, asks: Asks) {
             if (incoming == null) return@LaunchedEffect
             when {
                 incoming.files.isNotEmpty() -> open(Panel.Send(incoming.files))
-                incoming.text == null -> say("Toto sa nedá poslať")
+                incoming.text == null -> say(tr("Toto sa nedá poslať"))
                 !fits(incoming.text) -> say(TOO_LONG)
                 else -> open(Panel.Text(incoming.text))
             }
@@ -199,7 +199,7 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
                 "gate" -> toggle()
                 "folder" -> open(Panel.Folders(id))
                 "device" -> ui.devices.firstOrNull { it.key == id }?.let(tapped)
-                "broken" -> { Core.setView3d(false); say("3D pohľad na tomto telefóne nefunguje") }
+                "broken" -> { Core.setView3d(false); say(tr("3D pohľad na tomto telefóne nefunguje")) }
             }
         } else BoxWithConstraints(Modifier.weight(1f).widthIn(max = 460.dp)) {
             val tall = maxHeight
@@ -209,9 +209,9 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
                     Column(Modifier.fillMaxWidth().heightIn(min = tall).padding(vertical = 18.dp), Arrangement.SpaceEvenly) {
                         Column(Modifier.fillMaxWidth().padding(start = 72.dp, end = 20.dp), Arrangement.spacedBy(12.dp)) {
                             folders.forEach { f ->
-                                key(f.id) { Part(f.name, if (f.on) MODES.getValue(f.mode) else "Vypnutý", !f.on, true, Modifier.spot("f" + f.id)) { open(Panel.Folders(f.id)) } }
+                                key(f.id) { Part(f.name, if (f.on) tr(MODES.getValue(f.mode)) else tr("Vypnutý"), !f.on, true, Modifier.spot("f" + f.id)) { open(Panel.Folders(f.id)) } }
                             }
-                            if (folders.size < ui.folders.size) Link("Ďalšie priečinky: ${ui.folders.size - folders.size}") { open(Panel.Folders(null)) }
+                            if (folders.size < ui.folders.size) Link(tr("Ďalšie priečinky: {0}", ui.folders.size - folders.size)) { open(Panel.Folders(null)) }
                         }
                         Column(Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Gate(ui.armed, live, Modifier.onGloballyPositioned { gateTop = it.positionInRoot().y; gateAt(it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)) }.spot("gate")
@@ -222,9 +222,9 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
                             devices.forEach { d ->
                                 key(d.key) { Part(d.name, d.sub, d.fp != null && !d.online, false, Modifier.spot("d" + d.key)) { tapped(d) } }
                             }
-                            if (devices.size < ui.devices.size) T("Ďalšie zariadenia: ${ui.devices.size - devices.size}", color = t.soft)
+                            if (devices.size < ui.devices.size) T(tr("Ďalšie zariadenia: {0}", ui.devices.size - devices.size), color = t.soft)
                             if (ui.devices.isEmpty()) Column(Modifier.spot("none")) {
-                                T("Zatiaľ nikto", bold = true, size = 17)
+                                T(tr("Zatiaľ nikto"), bold = true, size = 17)
                                 T(nobody(ui), color = t.soft)
                             }
                             ByHand(Modifier.offset(x = (-6).dp), Arrangement.Start, address, scan)
@@ -236,15 +236,15 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
         if (ui.newer != null) {
             val ctx = LocalContext.current
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-                T("Vyšla verzia ${ui.newer}", Modifier.padding(horizontal = 6.dp), size = 14, color = t.soft)
-                Link("Pozrieť") { News.show(ctx) }
+                T(tr("Vyšla verzia {0}", ui.newer), Modifier.padding(horizontal = 6.dp), size = 14, color = t.soft)
+                Link(tr("Pozrieť")) { News.show(ctx) }
             }
         }
         val running = ui.transfers.count { it.state == TState.RUNNING }
         FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
-            Btn(if (running > 0) "Prenosy ($running)" else "Prenosy") { open(Panel.Transfers) }
-            Btn("Nastavenia") { open(Panel.Settings) }
-            Btn("Priečinky", go = true) { open(Panel.Folders(null)) }
+            Btn(if (running > 0) tr("Prenosy ({0})", running) else tr("Prenosy")) { open(Panel.Transfers) }
+            Btn(tr("Nastavenia")) { open(Panel.Settings) }
+            Btn(tr("Priečinky"), go = true) { open(Panel.Folders(null)) }
         }
     }
     if (ui.moves.isNotEmpty()) {
@@ -255,15 +255,15 @@ private fun Main(ui: Ui, seen: Boolean, say: (String) -> Unit, gateAt: (Offset) 
     }
 }
 
-private fun nobody(ui: Ui) = if (!ui.find) "Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne." else if (Core.canLan()) "Otvor $APP na druhom zariadení a objaví sa tu." else "Zapni zdieľanie a zariadenia v tvojej sieti sa tu objavia."
+private fun nobody(ui: Ui) = if (!ui.find) tr("Vyhľadávanie v sieti je vypnuté. Zadaj adresu druhého zariadenia ručne.") else if (Core.canLan()) tr("Otvor {0} na druhom zariadení a objaví sa tu.", APP) else tr("Zapni zdieľanie a zariadenia v tvojej sieti sa tu objavia.")
 
 /** Prepojenie bez vyhľadania v sieti. */
 @Composable
 private fun ByHand(modifier: Modifier, at: Arrangement.Horizontal, address: () -> Unit, scan: () -> Unit) {
     val ctx = LocalContext.current
     FlowRow(modifier, at) {
-        if (remember { hasCamera(ctx) }) Link("Naskenovať QR kód", onClick = scan)
-        Link("Zadať adresu ručne", onClick = address)
+        if (remember { hasCamera(ctx) }) Link(tr("Naskenovať QR kód"), onClick = scan)
+        Link(tr("Zadať adresu ručne"), onClick = address)
     }
 }
 
@@ -272,7 +272,7 @@ private fun ByHand(modifier: Modifier, at: Arrangement.Horizontal, address: () -
 private fun Views(deep: Boolean) = Row(Modifier.selectableGroup()) {
     val t = th
     listOf("2D" to false, "3D" to true).forEach { (text, v) ->
-        Box(Modifier.size(52.dp, 48.dp).selectable(deep == v, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { Core.setView3d(v) }.semantics { contentDescription = "$text pohľad" }, Alignment.Center) {
+        Box(Modifier.size(52.dp, 48.dp).selectable(deep == v, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { Core.setView3d(v) }.semantics { contentDescription = tr("{0} pohľad", text) }, Alignment.Center) {
             Box(Modifier.size(48.dp, 34.dp).background(if (deep == v) t.partHi else Color.Transparent, RoundedCornerShape(17.dp)), Alignment.Center) { T(text, size = 15, color = if (deep == v) t.text else t.soft) }
         }
     }
@@ -322,20 +322,20 @@ private fun Say(ui: Ui, modifier: Modifier = Modifier.heightIn(min = 140.dp), op
     }
     Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         when (ui.status) {
-            Status.ON -> words(ui.netName ?: "Zdieľam", "Ťuknutím na konektor rozpojíš")
-            Status.OFF -> words("Rozpojené", "Ťuknutím na konektor zapneš zdieľanie")
-            Status.STARTING -> words("Spájam", "Chvíľu počkaj")
-            Status.OFFLINE -> words("Bez Wi-Fi", "Keď sa pripojíš, opýtam sa, či tam chceš zdieľať")
-            Status.ERROR -> words("Nedá sa spustiť", "Skús vypnúť a zapnúť Wi-Fi")
+            Status.ON -> words(ui.netName ?: tr("Zdieľam"), tr("Ťuknutím na konektor rozpojíš"))
+            Status.OFF -> words(tr("Rozpojené"), tr("Ťuknutím na konektor zapneš zdieľanie"))
+            Status.STARTING -> words(tr("Spájam"), tr("Chvíľu počkaj"))
+            Status.OFFLINE -> words(tr("Bez Wi-Fi"), tr("Keď sa pripojíš, opýtam sa, či tam chceš zdieľať"))
+            Status.ERROR -> words(tr("Nedá sa spustiť"), tr("Skús vypnúť a zapnúť Wi-Fi"))
             Status.DENIED -> {
-                words("Tu nezdieľam", "Sieť ${ui.netName} máš označenú ako cudziu")
-                Btn("Zmeniť", Modifier.padding(top = 12.dp)) { open(Panel.Settings) }
+                words(tr("Tu nezdieľam"), tr("Sieť {0} máš označenú ako cudziu", ui.netName))
+                Btn(tr("Zmeniť"), Modifier.padding(top = 12.dp)) { open(Panel.Settings) }
             }
             Status.NEW -> {
-                words("Je táto sieť tvoja?", (if (ui.netName != null) "Kto je v sieti ${ui.netName}" else "Kto je v tej istej Wi-Fi") + ", môže ťa požiadať o prepojenie. V cudzej sieti nezdieľaj.")
+                words(tr("Je táto sieť tvoja?"), (if (ui.netName != null) tr("Kto je v sieti {0}", ui.netName) else tr("Kto je v tej istej Wi-Fi")) + tr(", môže ťa požiadať o prepojenie. V cudzej sieti nezdieľaj."))
                 FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
-                    Btn("Áno, je moja", go = true) { Core.allowHere(true) }
-                    Btn(if (ui.netName != null) "Tu nikdy" else "Nie") { Core.allowHere(false) }
+                    Btn(tr("Áno, je moja"), go = true) { Core.allowHere(true) }
+                    Btn(if (ui.netName != null) tr("Tu nikdy") else tr("Nie")) { Core.allowHere(false) }
                 }
             }
         }

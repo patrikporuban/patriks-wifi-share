@@ -390,6 +390,21 @@ def news(w, js, until):
     check("stranka ostala na mieste", js("location.href") == home and not webview.dom._dnd_state["paths"])
 
 
+def langs(js, until):
+    """Jazyk: okno sa načíta znova, ostane v Nastaveniach a appka ho ďalej počúva."""
+    for code, title, version, net in (("en", "Settings", "Version 9.8.7", "Networks"), ("cs", "Nastavení", "Verze 9.8.7", "Sítě"), ("sk", "Nastavenia", "Verzia 9.8.7", "Siete")):
+        js(f"document.querySelector('[data-lang={code}]').click()")
+        check(f"jazyk {code}: okno prelozene", until(f"document.documentElement.lang === '{code}' && document.getElementById('ver')?.textContent === '{version}' && document.getElementById('panel-set').classList.contains('show')", 20),
+              js("[document.documentElement.lang, document.getElementById('ver')?.textContent]"))
+        check(f"jazyk {code}: ulozeny", CTL.cfg.language == code == app.lang.code and json.loads(core.CONFIG_PATH.read_text("utf-8"))["language"] == code, CTL.cfg.language)
+        check(f"jazyk {code}: nadpis a tlacidla", title in js("document.querySelector('#panel-set h2').textContent") and js("document.querySelector('[data-panel=net]').textContent") == net)
+        check(f"jazyk {code}: nic bez prekladu", js("[...UNKNOWN]") == [], js("[...UNKNOWN]"))
+        before = CTL.cfg.discover
+        js("document.getElementById('disc').click()")
+        check(f"jazyk {code}: prepinace funguju", until(f"document.getElementById('disc').getAttribute('aria-checked') === '{str(not before).lower()}'", 8) and CTL.cfg.discover != before)
+    check("jazyk: neznamy sa neprijme", not js("(async () => { window.LR = await api.set_language('de'); })()") and until("window.LR === false", 8) and CTL.cfg.language == "sk")
+
+
 def run(w):
     js = w.evaluate_js
 
@@ -436,6 +451,7 @@ def run(w):
         check("2D: spat", until("!Space.on && !document.getElementById('stage').classList.contains('d3')", 8))
         news(w, js, until)
         syncs(w, js, until)
+        langs(js, until)
     except Exception as e:  # noqa: BLE001
         check("beh", False, repr(e))
     w.destroy()
@@ -443,7 +459,7 @@ def run(w):
 
 threading.Timer(240, lambda: (print("ZLE  neskoncilo vcas", flush=True), os._exit(2))).start()
 API = Api()
-window = webview.create_window("wfs-test", url=str(UI / "ui" / "index.html"), js_api=API, hidden=True)
+window = webview.create_window("wfs-test", url=str(UI / "ui" / "index.html") + "?lang=sk", js_api=API, hidden=True)
 API._window = window
 webview.start(run, window)
 print("CHYBY:", len(BAD), flush=True)
