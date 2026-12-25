@@ -4,7 +4,7 @@
 
 Share folders between computers and your phone on the same Wi-Fi. No cloud, no account and no cables: files go straight from one device to the other.
 
-https://github.com/user-attachments/assets/70c76260-4dbe-458c-b1a7-32f350b279cc
+https://github.com/user-attachments/assets/056aabb9-4d3d-4896-a031-fe338e886f00
 
 Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-and-bass-186378/) by penguinmusic from Pixabay.
 
