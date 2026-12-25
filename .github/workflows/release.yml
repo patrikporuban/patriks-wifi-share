@@ -57,10 +57,11 @@ jobs:
       - name: Testy
         run: |
           ./totalcmd/build.ps1 -Version $env:VERSION
-          foreach ($t in 'ui', 'page', 'ftps', 'app14', 'app15', 'sync', 'commander', 'wfx') {
-            python tests/test_$t.py
-            if ($LASTEXITCODE) { throw "Test $t neprešiel" }
+          $zle = foreach ($t in 'ui', 'page', 'ftps', 'app14', 'app15', 'sync', 'commander', 'wfx') {
+            python tests/test_$t.py | Out-Host
+            if ($LASTEXITCODE) { $t }
           }
+          if ($zle) { throw "Neprešli testy: $($zle -join ', ')" }
 
       - name: Zostaviť program
         run: ./build.ps1 -Version $env:VERSION

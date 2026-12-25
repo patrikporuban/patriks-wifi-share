@@ -111,7 +111,9 @@ class Plugin(tc.Rig):
         finally:
             u.CloseClipboard()
         self.assertEqual(got[:3], ["TOTALCMD#BAR#DATA", "cd \\\\\\Patrik's WiFi Share\\Druhý\\", ""])
-        self.assertEqual((got[3].lower(), got[4]), (os.path.abspath(DLL).lower() + ",2", "Druhý"))
+        icon, _, number = got[3].rpartition(",")
+        self.assertTrue(os.path.samefile(icon, DLL), icon)              # cesta smie byť krátka aj dlhá
+        self.assertEqual((number, got[4]), ("2", "Druhý"))
 
     def test_many_files(self):
         for n in range(3000):

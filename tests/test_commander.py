@@ -268,9 +268,13 @@ class Commander(Rig):
         self.assertFalse(commander.Server(lambda: None, self.name).start(), "to isté meno druhý raz nejde")
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "$p=New-Object IO.Pipes.NamedPipeClientStream('.',$env:N,[IO.Pipes.PipeDirection]::InOut); $p.Connect(3000);"
-                              "$p.GetAccessControl().GetSecurityDescriptorSddlForm('Access')"],
-                             env=os.environ | {"N": self.name.rpartition("\\")[2]}, capture_output=True, text=True, timeout=30).stdout.strip()
-        self.assertRegex(out, r"^D:P\(D;;[^;]+;;;NU\)\(A;;[^;]+;;;" + commander.user_sid() + r"\)$")
+                              "$p.GetAccessControl().GetSecurityDescriptorSddlForm('Access');"
+                              # Vstavaného správcu Windows vypíše skratkou LA, preto rovnakým prevodom prejde aj to, čo čakáme.
+                              "(New-Object Security.AccessControl.RawSecurityDescriptor $env:WANT).GetSddlForm('Access')"],
+                             env=os.environ | {"N": self.name.rpartition("\\")[2], "WANT": f"D:P(D;;FA;;;NU)(A;;FA;;;{commander.user_sid()})"},
+                             capture_output=True, text=True, timeout=30).stdout.split()
+        self.assertEqual(len(out), 2, out)
+        self.assertEqual(out[0], out[1])
 
 
 if __name__ == "__main__":
