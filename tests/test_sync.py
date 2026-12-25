@@ -23,6 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [str(HERE.parent / "wifishare"), str(HERE)]
 import fast  # noqa: E402
 import sync  # noqa: E402

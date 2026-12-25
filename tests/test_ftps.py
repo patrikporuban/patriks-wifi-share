@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 TMP = Path(tempfile.mkdtemp(prefix="wfs-ftps-", dir=os.environ.get("WFS_TEST_DIR")))
 (TMP / "skutocny").mkdir()
 _winapi.CreateJunction(str(TMP / "skutocny"), str(TMP / "odkaz"))     # profil na presmerovanej ceste

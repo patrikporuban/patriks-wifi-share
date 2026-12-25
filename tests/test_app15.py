@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 TMP = Path(tempfile.mkdtemp(prefix="wfs-app15-", dir=os.environ.get("WFS_TEST_DIR")))
 os.environ["WIFISHARE_HOME"] = str(TMP / "home")
 os.environ["WIFISHARE_PIPE"] = f"wfs-test-{os.getpid()}"

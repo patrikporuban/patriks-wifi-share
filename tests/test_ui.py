@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 TMP = Path(tempfile.mkdtemp(prefix="wfs-ui-", dir=os.environ.get("WFS_TEST_DIR")))
 os.environ["WIFISHARE_HOME"] = str(TMP / "home")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wifishare"))
