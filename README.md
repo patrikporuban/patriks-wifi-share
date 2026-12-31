@@ -32,9 +32,10 @@ Music: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 
 ## Installing on Windows
 
-1. Download `Patriks-WiFi-Share-…-windows.zip` from the [releases](../../releases/latest) page.
-2. Unpack it somewhere permanent, such as Documents. Don't run the program from inside the zip.
-3. Start **Patriks WiFi Share.exe**. Keep the `_internal` folder next to it.
+1. Download `Patriks-WiFi-Share-…-setup.exe` from the [releases](../../releases/latest) page and run it. It installs for your account only, without administrator rights, and adds the app to the Start menu.
+2. Newer versions are installed the same way over the old one. Your settings and paired devices are kept.
+
+Without installing: download `Patriks-WiFi-Share-…-windows.zip`, unpack it somewhere permanent and start **Patriks WiFi Share.exe**. Keep the `_internal` folder next to it.
 
 The program is not signed, so Windows may show a blue warning. Continue with **More info** and **Run anyway**. You don't need to install Python or anything else. Tested on Windows 11 (64-bit).
 
@@ -133,7 +134,7 @@ File Explorer in Windows does not support encrypted FTP. If you need it, turn on
 ### Uninstalling
 
 1. In **Settings**, turn off **Start with Windows** and **Send to in File Explorer**.
-2. Quit the app from its icon next to the clock and delete its folder.
+2. If you used the installer, remove the app in **Windows Settings → Apps → Installed apps**. With the zip, quit the app from its icon next to the clock and delete its folder.
 3. To remove your settings and paired devices too, delete `%APPDATA%\WiFiShare`.
 4. If you allowed firewall access, remove the rules in **Windows Defender Firewall → Allow an app**. The rule added from the app is removed with this command, run as administrator: `netsh advfirewall firewall delete rule name="WiFi Share (FTP)"`
 5. The Total Commander plugin is removed in **Configuration → Options → Plugins → File system plugins**.

@@ -34,9 +34,10 @@ Hudba: [Proximity](https://pixabay.com/music/drum-n-bass-proximity-liquid-drum-a
 
 ## Inštalácia vo Windows
 
-1. Zo stránky [vydaní](../../releases/latest) stiahni súbor `Patriks-WiFi-Share-…-windows.zip`.
-2. Rozbaľ ho na trvalé miesto, napríklad do Dokumentov. Nespúšťaj program priamo zo zipu.
-3. Spusti **Patriks WiFi Share.exe**. Priečinok `_internal` nechaj vedľa neho.
+1. Zo stránky [vydaní](../../releases/latest) stiahni `Patriks-WiFi-Share-…-setup.exe` a spusti ho. Nainštaluje sa len pre tvoj účet, bez práv správcu, a pridá appku do ponuky Štart.
+2. Novšiu verziu nainštaluj rovnako cez starú, nastavenia aj prepojenia ostanú.
+
+Bez inštalácie: stiahni `Patriks-WiFi-Share-…-windows.zip`, rozbaľ ho na trvalé miesto a spusti **Patriks WiFi Share.exe**. Priečinok `_internal` nechaj vedľa neho.
 
 Program nie je podpísaný, preto môže Windows ukázať modré upozornenie. Pokračuj cez **Ďalšie informácie** a **Spustiť aj tak**. Python ani nič ďalšie inštalovať netreba. Skúšané na Windows 11 (64-bit).
 
@@ -135,7 +136,7 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 ### Odinštalovanie
 
 1. V **Nastaveniach** vypni **Spúšťať s Windows** a **Poslať do v Prieskumníkovi**.
-2. Ukonči appku cez ikonu pri hodinách a zmaž jej priečinok.
+2. Ak si použil/a inštalátor, odstráň appku v **Nastavenia Windows → Aplikácie → Nainštalované aplikácie**. Pri zipe ukonči appku cez ikonu pri hodinách a zmaž jej priečinok.
 3. Ak chceš zmazať aj nastavenia a prepojenia, zmaž `%APPDATA%\WiFiShare`.
 4. Ak si povolil/a prístup cez firewall, pravidlá odstráň v **Windows Defender Firewall → Povoliť aplikáciu**. Pravidlo pridané z appky odstráni tento príkaz spustený ako správca: `netsh advfirewall firewall delete rule name="WiFi Share (FTP)"`
 5. Plugin pre Total Commander sa odstraňuje v **Konfigurácia → Možnosti → Pluginy → Pluginy súborového systému**.

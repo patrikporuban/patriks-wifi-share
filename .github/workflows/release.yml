@@ -63,14 +63,19 @@ jobs:
           }
           if ($zle) { throw "Neprešli testy: $($zle -join ', ')" }
 
-      - name: Zostaviť program
-        run: ./build.ps1 -Version $env:VERSION
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.3 --no-progress -y }
+
+      - name: Zostaviť program a inštalátor
+        run: ./build.ps1 -Version $env:VERSION -Installer
 
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
             dist/Patriks-WiFi-Share-*-windows.zip
+            dist/Patriks-WiFi-Share-*-setup.exe
             dist/Patriks-WiFi-Share-*-total-commander.zip
           if-no-files-found: error
 
@@ -137,6 +142,7 @@ jobs:
           VERSION: ${{ needs.verzia.outputs.cislo }}
         run: |
           gh release create "v$VERSION" \
+            "subory/Patriks-WiFi-Share-$VERSION-setup.exe" \
             "subory/Patriks-WiFi-Share-$VERSION-windows.zip" \
             "subory/Patriks-WiFi-Share-$VERSION-android.apk" \
             "subory/Patriks-WiFi-Share-$VERSION-total-commander.zip" \
