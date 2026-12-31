@@ -130,6 +130,14 @@ File Explorer in Windows does not support encrypted FTP. If you need it, turn on
 | FTP access | on | For devices without the app, always encrypted. |
 | Also allow unencrypted FTP | off | For File Explorer and older programs. |
 
+### Uninstalling
+
+1. In **Settings**, turn off **Start with Windows** and **Send to in File Explorer**.
+2. Quit the app from its icon next to the clock and delete its folder.
+3. To remove your settings and paired devices too, delete `%APPDATA%\WiFiShare`.
+4. If you allowed firewall access, remove the rules in **Windows Defender Firewall → Allow an app**. The rule added from the app is removed with this command, run as administrator: `netsh advfirewall firewall delete rule name="WiFi Share (FTP)"`
+5. The Total Commander plugin is removed in **Configuration → Options → Plugins → File system plugins**.
+
 ## Android phone
 
 <p>
@@ -158,6 +166,21 @@ It works the same way as on Windows. You can also send files, texts and links to
 - The program has not had an independent security audit.
 
 The exact protocol is described in [PROTOCOL.md](PROTOCOL.md) (in Slovak).
+
+## Privacy
+
+The app has no account, no statistics and no server of ours. Files and texts go only between your own devices on the local network.
+
+- With **Network discovery** on, your device name is visible to others on the same network.
+- On Windows, **New version notice** (on by default) asks GitHub once a day for the latest version number. GitHub sees your IP address, as with any web request; the app sends no version and nothing about your computer. You can turn it off in **Settings**.
+
+## Code signing policy
+
+Releases are **not signed yet**. We plan to apply for free code signing for open source projects from [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org).
+
+- Author, reviewer and release approver: [patrikporuban](https://github.com/patrikporuban)
+- Windows files are built from this repository by [GitHub Actions](.github/workflows/release.yml).
+- Privacy: see [Privacy](#privacy) above.
 
 ## For developers
 

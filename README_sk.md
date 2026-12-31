@@ -132,6 +132,14 @@ Prieskumník vo Windows šifrované FTP nevie. Ak ho potrebuješ, zapni v Nastav
 | Prístup cez FTP | zapnuté | Pre zariadenia bez appky, vždy šifrovane. |
 | Povoliť aj nešifrované FTP | vypnuté | Pre Prieskumníka a staršie programy. |
 
+### Odinštalovanie
+
+1. V **Nastaveniach** vypni **Spúšťať s Windows** a **Poslať do v Prieskumníkovi**.
+2. Ukonči appku cez ikonu pri hodinách a zmaž jej priečinok.
+3. Ak chceš zmazať aj nastavenia a prepojenia, zmaž `%APPDATA%\WiFiShare`.
+4. Ak si povolil/a prístup cez firewall, pravidlá odstráň v **Windows Defender Firewall → Povoliť aplikáciu**. Pravidlo pridané z appky odstráni tento príkaz spustený ako správca: `netsh advfirewall firewall delete rule name="WiFi Share (FTP)"`
+5. Plugin pre Total Commander sa odstraňuje v **Konfigurácia → Možnosti → Pluginy → Pluginy súborového systému**.
+
 ## Telefón s Androidom
 
 <p>
@@ -160,6 +168,21 @@ Funguje rovnako ako vo Windows. Súbory môžeš do počítača poslať aj z ine
 - Program neprešiel nezávislým bezpečnostným auditom.
 
 Presný opis komunikácie je v [PROTOCOL.md](PROTOCOL.md).
+
+## Súkromie
+
+Appka nemá účet, štatistiky ani náš server. Súbory a texty idú len medzi tvojimi zariadeniami v miestnej sieti.
+
+- Keď je zapnuté **hľadanie v sieti**, názov tvojho zariadenia vidia ostatní v tej istej sieti.
+- Vo Windows sa **Upozorniť na novú verziu** (predvolene zapnuté) raz za deň opýta GitHubu na číslo poslednej verzie. GitHub pritom vidí tvoju IP adresu ako pri každej webovej požiadavke, appka neposiela verziu ani nič o počítači. Dá sa to vypnúť v **Nastaveniach**.
+
+## Code signing policy
+
+Vydania **zatiaľ nie sú podpísané**. Plánujeme požiadať o bezplatné podpisovanie pre open source projekty od [SignPath.io](https://about.signpath.io), s certifikátom od [SignPath Foundation](https://signpath.org).
+
+- Autor, kontrola zmien a schvaľovanie vydaní: [patrikporuban](https://github.com/patrikporuban)
+- Súbory pre Windows zostavuje z tohto repozitára [GitHub Actions](.github/workflows/release.yml).
+- Súkromie: pozri [Súkromie](#súkromie) vyššie.
 
 ## Pre vývojárov
 
